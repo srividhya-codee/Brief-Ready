@@ -1,18 +1,33 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Check,
+  Copy,
+  Download,
+  Eye,
   FileCheck2,
   History,
   Lock,
+  RefreshCw,
   Save,
   Sparkles,
   X,
 } from 'lucide-react';
-import { approveScopeAgreement, saveScopeAgreement } from '../../lib/briefService';
+import { getRequirementFormConfig } from '../../config/requirementForms';
+import {
+  approveScopeAgreement,
+  createNewScopeVersion,
+  saveScopeAgreement,
+} from '../../lib/briefService';
+import {
+  buildFinalBriefText,
+  downloadFinalBriefPdf,
+  type FinalBriefExportData,
+} from '../../lib/briefPdf';
 import { formatTimestamp } from '../../lib/validation';
 import type {
   ApprovalState,
   BriefIntelligenceResult,
+  BriefRecordDoc,
   DesignDnaItemDoc,
   ProjectDoc,
   RequirementDoc,
@@ -26,19 +41,20 @@ interface ScopeLockPanelProps {
   scopeAgreements: ScopeAgreementDoc[];
   requirements: RequirementDoc[];
   designDnaItems: DesignDnaItemDoc[];
+  briefRecord?: BriefRecordDoc | null;
   incomingDraft?: BriefIntelligenceResult['projectBriefDraft'] | null;
   onClearIncomingDraft?: () => void;
 }
 
 const SCOPE_FIELDS = [
-  { key: 'objectives', label: 'Project Objectives', placeholder: 'What should this website achieve for the business?' },
-  { key: 'pages', label: 'Website Pages', placeholder: 'e.g., Home, Menu / Services, About, Gallery, Contact' },
-  { key: 'features', label: 'Included Features', placeholder: 'e.g., Booking form, price table, WhatsApp button' },
+  { key: 'objectives', label: 'Project Objectives', placeholder: 'What should this project achieve for the business?' },
+  { key: 'pages', label: 'Pages / Deliverables Breakdown', placeholder: 'e.g., Home, Menu / Services, About, Gallery, Contact' },
+  { key: 'features', label: 'Features & Functionality', placeholder: 'e.g., Booking form, price table, online ordering' },
   { key: 'designPreferences', label: 'Design Preferences', placeholder: 'Colours, typography, saved references, and style mood' },
   { key: 'integrations', label: 'Required Integrations', placeholder: 'e.g., Payments, Google Maps, email alerts, Instagram' },
   { key: 'deliverables', label: 'Expected Deliverables', placeholder: 'e.g., Responsive website, basic SEO, launch handover' },
   { key: 'excludedFeatures', label: 'Excluded Features (Out of Scope)', placeholder: 'Clearly note what is NOT part of this version' },
-  { key: 'additionalRequirements', label: 'Additional Requirements & Timeline', placeholder: 'Content responsibilities, launch target, revision notes' },
+  { key: 'additionalRequirements', label: 'Deadline, Content & Resources', placeholder: 'Content responsibilities, launch target, revision notes' },
 ] as const;
 
 type ScopeFieldKey = (typeof SCOPE_FIELDS)[number]['key'];
@@ -67,6 +83,7 @@ export function ScopeLockPanel({
   scopeAgreements,
   requirements,
   designDnaItems,
+  briefRecord = null,
   incomingDraft,
   onClearIncomingDraft,
 }: ScopeLockPanelProps) {
@@ -78,6 +95,9 @@ export function ScopeLockPanel({
   const [form, setForm] = useState<ScopeFormState>(EMPTY_FORM);
   const [saving, setSaving] = useState(false);
   const [approving, setApproving] = useState(false);
+  const [reopening, setReopening] = useState(false);
+  const [showFinalBrief, setShowFinalBrief] = useState(true);
+  const [copiedBrief, setCopiedBrief] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -114,10 +134,14 @@ export function ScopeLockPanel({
   }, [latest?.id, latest?.updatedAt, incomingDraft]);
 
   const handlePrefillFromProject = () => {
+    const analyzedConfirmed = (briefRecord?.analysis?.requirements || [])
+      .filter((r) => r.status === 'Confirmed')
+      .map((r) => `- ${r.text}`);
     const agreedReqs = requirements
       .filter((r) => r.status !== 'excluded')
-      .map((r) => `- ${r.title}${r.detail ? `: ${r.detail}` : ''}`)
-      .join('\n');
+      .map((r) => `- ${r.title}${r.detail ? `: ${r.detail}` : ''}`);
+    const combinedFeatures = [...new Set([...analyzedConfirmed, ...agreedReqs])].join('\n');
+
     const excludedReqs = requirements
       .filter((r) => r.status === 'excluded')
       .map((r) => `- ${r.title}`)
@@ -128,10 +152,20 @@ export function ScopeLockPanel({
       .map((r) => r.title)
       .join(', ');
 
+    const deadlineNote = briefRecord?.deadline ? `Deadline: ${briefRecord.deadline}` : '';
+    const resourceNote = briefRecord?.contentResources
+      ? `Content & Resources: ${briefRecord.contentResources}`
+      : '';
+
     setForm((prev) => ({
       ...prev,
-      objectives: prev.objectives || project.primaryGoal || project.businessSummary || project.description,
-      features: agreedReqs || prev.features,
+      objectives:
+        prev.objectives ||
+        project.primaryGoal ||
+        briefRecord?.originalRequest?.slice(0, 600) ||
+        project.businessSummary ||
+        project.description,
+      features: combinedFeatures || prev.features,
       designPreferences:
         [
           dnaConfig?.typographyStyle ? `Typography: ${dnaConfig.typographyStyle}` : '',
@@ -142,8 +176,10 @@ export function ScopeLockPanel({
           .filter(Boolean)
           .join('\n') || prev.designPreferences,
       excludedFeatures: excludedReqs || prev.excludedFeatures,
+      additionalRequirements:
+        [deadlineNote, resourceNote].filter(Boolean).join('\n') || prev.additionalRequirements,
     }));
-    setNotice('Pre-filled from your project details, Design DNA, and requirements checklist.');
+    setNotice('Pre-filled from your Living Brief, AI analysis, checklist, and Design DNA.');
   };
 
   const handleSave = async () => {
@@ -158,7 +194,7 @@ export function ScopeLockPanel({
         exists: Boolean(latest),
         actor: profile,
       });
-      setNotice('Scope Agreement saved. Both client and freelancer must approve this version to lock it.');
+      setNotice('Scope Agreement saved. Both client and freelancer must approve this version to mark it Final Scope Approved.');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not save Scope Agreement.');
     } finally {
@@ -188,8 +224,101 @@ export function ScopeLockPanel({
     }
   };
 
-  const isLocked = latest?.status === 'locked' || project.scopeLocked;
+  const handleReopenForChanges = async () => {
+    if (!latest) return;
+    setReopening(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const nextV = await createNewScopeVersion({
+        project,
+        previous: latest,
+        reason: `Requirements updated after v${latest.version} approval.`,
+        actor: profile,
+      });
+      setNotice(`Version v${nextV} created. Previous approved version v${latest.version} stays preserved in Approval History. Both sides must approve v${nextV}.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not create a new version.');
+    } finally {
+      setReopening(false);
+    }
+  };
+
+  const bothApproved =
+    latest?.clientApproval === 'approved' && latest?.freelancerApproval === 'approved';
+  const isLocked = Boolean(bothApproved && (latest?.status === 'locked' || project.scopeLocked));
   const myApproval = latest ? (isClient ? latest.clientApproval : latest.freelancerApproval) : 'pending';
+
+  const exportData = useMemo<FinalBriefExportData>(() => {
+    const confirmedFromAnalysis = (briefRecord?.analysis?.requirements || [])
+      .filter((r) => r.status === 'Confirmed')
+      .map((r) => r.text);
+    const agreedFromChecklist = requirements
+      .filter((r) => r.clientApproval === 'approved' && r.freelancerApproval === 'approved')
+      .map((r) => `${r.title}${r.detail ? ` — ${r.detail}` : ''}`);
+    const confirmedAll = [...new Set([...confirmedFromAnalysis, ...agreedFromChecklist])];
+
+    const featureLines = form.features
+      .split('\n')
+      .map((l) => l.replace(/^[-•*]\s*/, '').trim())
+      .filter(Boolean);
+
+    const openConflicts = (briefRecord?.conflicts || [])
+      .filter((c) => c.status === 'open')
+      .map((c) => `CONFLICT — ${c.topic}: "${c.originalValue}" vs "${c.newValue}"`);
+    const unansweredQs = (briefRecord?.responses || [])
+      .filter((r) => r.status !== 'submitted')
+      .map((r) => `Open question: ${r.prompt}`);
+    const stillUnclear = (briefRecord?.analysis?.requirements || [])
+      .filter((r) => r.status !== 'Confirmed')
+      .map((r) => `[${r.status}] ${r.text}`);
+
+    const uploadCount = designDnaItems.filter((d) => d.kind === 'reference').length;
+    const contentText = [
+      briefRecord?.contentResources || '',
+      uploadCount > 0 ? `${uploadCount} reference image(s) uploaded to the project workspace.` : '',
+      form.additionalRequirements.includes('Content') ? form.additionalRequirements : '',
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    return {
+      projectName: project.title,
+      domain: briefRecord?.domain || 'Website',
+      websiteCategoryLabel: getRequirementFormConfig(project.websiteType).label,
+      scopeVersion: activeVersion,
+      isFinalApproved: isLocked,
+      originalRequest: briefRecord?.originalRequest || project.description || '',
+      confirmedRequirements: confirmedAll,
+      featuresAndFunctionality:
+        featureLines.length > 0
+          ? featureLines
+          : requirements.filter((r) => r.status !== 'excluded').map((r) => r.title),
+      designPreferences: form.designPreferences,
+      contentAndResources: contentText,
+      deadline: briefRecord?.deadline || 'To be confirmed',
+      unresolvedItems: [...openConflicts, ...unansweredQs, ...stillUnclear],
+      excludedFeatures: form.excludedFeatures,
+      clientName: project.clientName || 'Client',
+      clientApproval: latest?.clientApproval || 'pending',
+      clientApprovedAt: latest?.clientApprovedAt ? formatTimestamp(latest.clientApprovedAt) : '',
+      freelancerName: project.freelancerName || 'Freelancer',
+      freelancerApproval: latest?.freelancerApproval || 'pending',
+      freelancerApprovedAt: latest?.freelancerApprovedAt
+        ? formatTimestamp(latest.freelancerApprovedAt)
+        : '',
+    };
+  }, [activeVersion, briefRecord, designDnaItems, form, isLocked, latest, project, requirements]);
+
+  const handleCopyBrief = async () => {
+    try {
+      await navigator.clipboard.writeText(buildFinalBriefText(exportData));
+      setCopiedBrief(true);
+      window.setTimeout(() => setCopiedBrief(false), 2000);
+    } catch {
+      setError('Clipboard copy was blocked by your browser. Use Download PDF instead.');
+    }
+  };
 
   return (
     <div className="space-y-6">
@@ -211,15 +340,15 @@ export function ScopeLockPanel({
           </div>
           <div>
             <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[#165A38]">
-              Stage 7 · Scope Lock Agreement (v{activeVersion})
+              Stage 7 · Mutual Approval &amp; Final Brief (v{activeVersion})
             </p>
             <h2 className="font-display text-xl sm:text-2xl font-bold text-[#1D1B2A]">
-              {isLocked ? 'Scope Locked & Mutually Approved' : 'Review & Approve Final Scope'}
+              {isLocked ? 'Final Scope Approved' : 'Review & Approve Final Scope'}
             </h2>
             <p className="text-xs sm:text-sm text-[#55526B] mt-0.5">
               {isLocked
-                ? 'Both sides signed off. Any new requests should now be tracked in Stage 8 Change Impact Tracker.'
-                : 'Editing any field resets both approvals so neither party is surprised by a hidden change.'}
+                ? 'Both client and freelancer have approved this version. Download the Final Brief PDF below or track changes in Stage 8.'
+                : 'Both client and freelancer must approve separately. Any edit resets approvals so neither side is surprised.'}
             </p>
           </div>
         </div>
@@ -238,6 +367,13 @@ export function ScopeLockPanel({
         </div>
       </section>
 
+      {/* Re-approval warning banner when reopened after v1 */}
+      {!isLocked && activeVersion > 1 && (
+        <div className="text-xs text-amber-900 bg-amber-50 border border-amber-300 rounded-xl px-4 py-3">
+          <strong>Re-approval required:</strong> Requirements changed after version v{activeVersion - 1} approval. Both client and freelancer must approve version v{activeVersion} before it becomes Final Scope Approved again.
+        </div>
+      )}
+
       {error && (
         <div className="text-xs text-rose-800 bg-rose-50 border border-rose-200 rounded-xl px-4 py-3">
           {error}
@@ -253,16 +389,26 @@ export function ScopeLockPanel({
       <section className="card-saas border border-slate-200/80 rounded-2xl p-5 sm:p-6 space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h3 className="font-display text-lg font-bold text-[#1D1B2A]">
-            Agreement Details
+            Agreement Details (v{activeVersion})
           </h3>
-          {!isLocked && (
+          {!isLocked ? (
             <button
               type="button"
               onClick={handlePrefillFromProject}
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#E9DFFF] text-[#4B2E8A] text-xs font-semibold hover:bg-[#DDD0FD] cursor-pointer"
             >
               <Sparkles className="w-3.5 h-3.5" />
-              Pre-fill from checklist &amp; Design DNA
+              Pre-fill from Living Brief &amp; Design DNA
+            </button>
+          ) : (
+            <button
+              type="button"
+              disabled={reopening}
+              onClick={() => void handleReopenForChanges()}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300 text-xs font-semibold cursor-pointer disabled:opacity-50"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              {reopening ? 'Opening...' : `Requirements changed? Start v${activeVersion + 1}`}
             </button>
           )}
         </div>
@@ -323,6 +469,145 @@ export function ScopeLockPanel({
         )}
       </section>
 
+      {/* Final Project Brief Generation: View, Copy & Download PDF */}
+      <section className="card-saas border border-[#CFC0F8] rounded-2xl p-5 sm:p-6 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[#4B2E8A]">
+              {isLocked ? 'Final Project Brief (Approved)' : 'Final Project Brief Preview (Draft)'}
+            </p>
+            <h3 className="font-display text-lg font-bold text-[#1D1B2A]">
+              Structured Summary, Copy &amp; PDF Export
+            </h3>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setShowFinalBrief((v) => !v)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white border border-slate-200 text-[#1D1B2A] text-xs font-semibold cursor-pointer hover:bg-[#FFF9F2]"
+            >
+              <Eye className="w-3.5 h-3.5" />
+              {showFinalBrief ? 'Hide preview' : 'View brief'}
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleCopyBrief()}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#E9DFFF] hover:bg-[#DDD0FD] text-[#4B2E8A] text-xs font-semibold cursor-pointer"
+            >
+              {copiedBrief ? <Check className="w-3.5 h-3.5 text-[#16794B]" /> : <Copy className="w-3.5 h-3.5" />}
+              {copiedBrief ? 'Copied' : 'Copy brief'}
+            </button>
+            <button
+              type="button"
+              onClick={() => downloadFinalBriefPdf(exportData)}
+              className="btn-gradient-primary inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-white text-xs font-semibold cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5" />
+              Download PDF
+            </button>
+          </div>
+        </div>
+
+        {showFinalBrief && (
+          <div className="rounded-xl border border-slate-200 bg-[#FFF9F2]/60 p-5 space-y-4 text-xs">
+            <div className="grid sm:grid-cols-3 gap-3 pb-3 border-b border-slate-200/80">
+              <div>
+                <div className="text-[#55526B] font-medium">Project Name</div>
+                <div className="font-bold text-[#1D1B2A] text-sm mt-0.5">{exportData.projectName}</div>
+              </div>
+              <div>
+                <div className="text-[#55526B] font-medium">Domain</div>
+                <div className="font-bold text-[#1D1B2A] text-sm mt-0.5">
+                  {exportData.domain} ({exportData.websiteCategoryLabel})
+                </div>
+              </div>
+              <div>
+                <div className="text-[#55526B] font-medium">Deadline</div>
+                <div className="font-bold text-[#1D1B2A] text-sm mt-0.5">{exportData.deadline}</div>
+              </div>
+            </div>
+
+            <div className="grid md:grid-cols-2 gap-4">
+              <div className="space-y-1">
+                <div className="font-bold text-[#1D1B2A]">Original Client Request</div>
+                <p className="text-[#55526B] whitespace-pre-wrap">
+                  {exportData.originalRequest || 'Not recorded yet.'}
+                </p>
+              </div>
+              <div className="space-y-1">
+                <div className="font-bold text-[#165A38]">Confirmed Requirements</div>
+                {exportData.confirmedRequirements.length === 0 ? (
+                  <p className="text-[#55526B]">None confirmed yet.</p>
+                ) : (
+                  <ul className="list-disc pl-4 space-y-0.5 text-[#1D1B2A]">
+                    {exportData.confirmedRequirements.map((r, i) => (
+                      <li key={i}>{r}</li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+              <div className="space-y-1">
+                <div className="font-bold text-[#124F7A]">Features &amp; Functionality</div>
+                {exportData.featuresAndFunctionality.length === 0 ? (
+                  <p className="text-[#55526B]">Not specified yet.</p>
+                ) : (
+                  <ul className="list-disc pl-4 space-y-0.5 text-[#1D1B2A]">
+                    {exportData.featuresAndFunctionality.map((f, i) => (
+                      <li key={i}>{f}</li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+              <div className="space-y-1">
+                <div className="font-bold text-[#4B2E8A]">Design Preferences</div>
+                <p className="text-[#55526B] whitespace-pre-wrap">
+                  {exportData.designPreferences || 'Not specified yet.'}
+                </p>
+              </div>
+              <div className="space-y-1">
+                <div className="font-bold text-[#1D1B2A]">Content &amp; Resources</div>
+                <p className="text-[#55526B] whitespace-pre-wrap">
+                  {exportData.contentAndResources || 'Not specified yet.'}
+                </p>
+              </div>
+              <div className="space-y-1">
+                <div className="font-bold text-[#8F3520]">Unresolved Items &amp; Conflicts</div>
+                {exportData.unresolvedItems.length === 0 ? (
+                  <p className="text-[#165A38] font-medium">All items clarified and resolved.</p>
+                ) : (
+                  <ul className="list-disc pl-4 space-y-0.5 text-[#8F3520]">
+                    {exportData.unresolvedItems.map((u, i) => (
+                      <li key={i}>{u}</li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            </div>
+
+            <div className="grid sm:grid-cols-2 gap-3 pt-3 border-t border-slate-200/80">
+              <div className="rounded-lg bg-white border border-slate-200 p-3">
+                <div className="text-[10px] font-semibold uppercase text-[#55526B]">Client Approval</div>
+                <div className="font-bold text-[#1D1B2A] mt-0.5 capitalize">
+                  {exportData.clientName}: {exportData.clientApproval}
+                </div>
+                {exportData.clientApprovedAt && (
+                  <div className="text-[10px] text-[#55526B] mt-0.5">{exportData.clientApprovedAt}</div>
+                )}
+              </div>
+              <div className="rounded-lg bg-white border border-slate-200 p-3">
+                <div className="text-[10px] font-semibold uppercase text-[#55526B]">Freelancer Approval</div>
+                <div className="font-bold text-[#1D1B2A] mt-0.5 capitalize">
+                  {exportData.freelancerName}: {exportData.freelancerApproval}
+                </div>
+                {exportData.freelancerApprovedAt && (
+                  <div className="text-[10px] text-[#55526B] mt-0.5">{exportData.freelancerApprovedAt}</div>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+      </section>
+
       {/* Approval History */}
       <section className="card-saas border border-slate-200/80 rounded-2xl p-5 space-y-3">
         <div className="flex items-center gap-2">
@@ -363,3 +648,4 @@ export function ScopeLockPanel({
     </div>
   );
 }
+

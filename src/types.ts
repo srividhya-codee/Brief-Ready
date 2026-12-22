@@ -285,3 +285,140 @@ export interface BriefIntelligenceResult {
     excludedFeatures: string;
   };
 }
+
+export type RequirementAnalysisStatus = 'Confirmed' | 'Unclear' | 'Missing';
+
+export interface AnalyzedRequirementItem {
+  id: string;
+  text: string;
+  exactSourceQuote: string;
+  quoteVerified: boolean;
+  quoteStartIndex: number | null;
+  quoteEndIndex: number | null;
+  source: 'Client' | 'AI suggested';
+  reason: string;
+  triggeringDetail: string;
+  status: RequirementAnalysisStatus;
+  suggestedQuestion: string;
+}
+
+export interface AnalyzedVagueTerm {
+  term: string;
+  exactSourceQuote: string;
+  quoteVerified: boolean;
+  quoteStartIndex: number | null;
+  quoteEndIndex: number | null;
+  issue: string;
+  suggestedClarification: string;
+}
+
+export interface AnalyzedMissingInfo {
+  item: string;
+  whyItMatters: string;
+  relatedDomainChecklist: string;
+}
+
+export interface AnalyzedAssumption {
+  assumption: string;
+  basis: string;
+  riskIfWrong: string;
+  relatedQuote: string;
+}
+
+export interface AnalyzedQuestion {
+  id: string;
+  question: string;
+  priority: 'High' | 'Medium' | 'Low';
+  reason: string;
+  triggeringDetail: string;
+  suggestedOptions: string[];
+}
+
+export interface BriefAnalysisSnapshot {
+  requirements: AnalyzedRequirementItem[];
+  vagueTerms: AnalyzedVagueTerm[];
+  missingInformation: AnalyzedMissingInfo[];
+  assumptions: AnalyzedAssumption[];
+  clarificationQuestions: AnalyzedQuestion[];
+  verificationStats: {
+    totalRequirements: number;
+    verifiedQuotes: number;
+    unverifiedQuotes: number;
+    aiSuggestedCount: number;
+  };
+  analyzedAt: string;
+  analyzedByUid: string;
+  analyzedByName: string;
+}
+
+export interface ClientPreviousAnswer {
+  value: string;
+  submittedByName: string;
+  submittedByRole: UserRole;
+  submittedAt: string;
+}
+
+export interface ClientResponseItem {
+  id: string;
+  kind: 'question' | 'missing' | 'requirement';
+  prompt: string;
+  priority: 'High' | 'Medium' | 'Low';
+  suggestedOptions: string[];
+  linkedReqId?: string;
+  draftAnswer: string;
+  submittedAnswer: string;
+  status: 'unanswered' | 'draft' | 'submitted';
+  previousAnswers: ClientPreviousAnswer[];
+  updatedByUid: string;
+  updatedByName: string;
+  updatedAt: string;
+}
+
+export interface BriefConflictItem {
+  id: string;
+  topic: string;
+  originalValue: string;
+  newValue: string;
+  originalSource: string;
+  newSource: string;
+  explanation: string;
+  clarificationPrompt: string;
+  status: 'open' | 'resolved';
+  resolutionNote: string;
+  resolvedByName: string;
+  resolvedAt: string;
+}
+
+export interface BriefChangeLogEntry {
+  id: string;
+  itemLabel: string;
+  previousValue: string;
+  newValue: string;
+  changedByName: string;
+  changedByRole: UserRole;
+  changedAt: string;
+}
+
+export interface BriefRecordDoc {
+  id: string;
+  projectId: string;
+  domain: 'Website' | 'Mobile App' | 'Graphic Design' | 'Video Editing' | 'Content Writing';
+  originalRequest: string;
+  originalRequestByUid: string;
+  originalRequestByName: string;
+  originalRequestAt: string;
+  sharedWithClient: boolean;
+  analysis: BriefAnalysisSnapshot | null;
+  responses: ClientResponseItem[];
+  conflicts: BriefConflictItem[];
+  changeLog: BriefChangeLogEntry[];
+  deadline: string;
+  contentResources: string;
+  revisionNumber: number;
+  updatedByUid: string;
+  updatedByName: string;
+  updatedByRole: UserRole;
+  createdAt: unknown;
+  updatedAt: unknown;
+}
+

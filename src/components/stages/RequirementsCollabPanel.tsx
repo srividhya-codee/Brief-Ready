@@ -486,7 +486,13 @@ export function RequirementsCollabPanel({
                       ? `Re: ${targetReq.title}`
                       : c.targetId.startsWith('reqform:')
                         ? `Requirement: ${c.targetId.split(':').slice(2).join(' ').replace(/_/g, ' ')}`
-                        : 'General';
+                        : c.targetId.startsWith('briefreq:')
+                          ? `Analyzed requirement (${c.targetId.split(':')[1]})`
+                          : c.targetId.startsWith('briefq:')
+                            ? `Clarification question (${c.targetId.split(':')[1]})`
+                            : c.targetId.startsWith('conflict:')
+                              ? `Conflict discussion`
+                              : 'General';
                     return (
                       <div key={c.id} className="space-y-1.5">
                         <div

@@ -12,8 +12,13 @@ import {
 import { auth, db, handleFirestoreError, OperationType } from './firebase';
 import type {
   ApprovalState,
+  BriefAnalysisSnapshot,
+  BriefChangeLogEntry,
+  BriefConflictItem,
   BriefIntelligenceResult,
+  BriefRecordDoc,
   ChangeRequestDoc,
+  ClientResponseItem,
   DesignBattleDecision,
   DesignBattleDoc,
   DesignDnaItemDoc,
@@ -29,6 +34,7 @@ import type {
   UserRole,
 } from '../types';
 import { VALIDATION } from '../types';
+import type { ProjectDomain } from '../config/domains';
 import type { WebsiteTypeId } from '../config/websiteTypes';
 import {
   clampStr,
@@ -1489,3 +1495,763 @@ export async function sendChatMessage(params: {
     handleFirestoreError(err, OperationType.CREATE, `projects/${params.projectId}/messages/${ref.id}`);
   }
 }
+
+// ---------- Shared Original Client Request, AI Analysis, Client Responses, Conflicts & Living Brief ----------
+
+function makeBriefBase(params: {
+  projectId: string;
+  domain: ProjectDomain;
+  actor: UserProfile;
+  existing: BriefRecordDoc | null;
+}) {
+  const actorName = makeActorName(params.actor);
+  if (params.existing) {
+    return {
+      projectId: params.projectId,
+      domain: params.domain,
+      originalRequest: params.existing.originalRequest || '',
+      originalRequestByUid: params.existing.originalRequestByUid || '',
+      originalRequestByName: params.existing.originalRequestByName || '',
+      originalRequestAt: params.existing.originalRequestAt || '',
+      sharedWithClient: Boolean(params.existing.sharedWithClient),
+      analysis: params.existing.analysis || null,
+      responses: (params.existing.responses || []).slice(0, 60),
+      conflicts: (params.existing.conflicts || []).slice(0, 40),
+      changeLog: (params.existing.changeLog || []).slice(0, 80),
+      deadline: params.existing.deadline || '',
+      contentResources: params.existing.contentResources || '',
+      revisionNumber: (params.existing.revisionNumber || 1) + 1,
+      updatedByUid: params.actor.uid,
+      updatedByName: actorName,
+      updatedByRole: params.actor.role,
+      updatedAt: serverTimestamp(),
+    };
+  }
+  return {
+    projectId: params.projectId,
+    domain: params.domain,
+    originalRequest: '',
+    originalRequestByUid: params.actor.uid,
+    originalRequestByName: actorName,
+    originalRequestAt: '',
+    sharedWithClient: false,
+    analysis: null,
+    responses: [] as ClientResponseItem[],
+    conflicts: [] as BriefConflictItem[],
+    changeLog: [] as BriefChangeLogEntry[],
+    deadline: '',
+    contentResources: '',
+    revisionNumber: 1,
+    updatedByUid: params.actor.uid,
+    updatedByName: actorName,
+    updatedByRole: params.actor.role,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+}
+
+function makeLogId(prefix: string): string {
+  return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+}
+
+async function persistBriefRecord(
+  projectId: string,
+  existing: BriefRecordDoc | null,
+  payload: Record<string, unknown>
+): Promise<void> {
+  const ref = doc(db, 'projects', projectId, 'briefRecords', 'current');
+  if (existing) {
+    await updateDoc(ref, payload);
+  } else {
+    await setDoc(ref, payload);
+  }
+}
+
+export async function analyzeOriginalRequest(payload: {
+  domain: ProjectDomain;
+  message: string;
+  userRole: UserRole;
+}): Promise<Omit<BriefAnalysisSnapshot, 'analyzedAt' | 'analyzedByUid' | 'analyzedByName'>> {
+  const user = auth.currentUser;
+  if (!user) throw new Error('Please sign in to run AI requirement analysis.');
+  const idToken = await user.getIdToken();
+
+  const res = await fetch('/api/analyze', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${idToken}`,
+    },
+    body: JSON.stringify(payload),
+  });
+
+  const data = (await res.json().catch(() => ({}))) as Omit<
+    BriefAnalysisSnapshot,
+    'analyzedAt' | 'analyzedByUid' | 'analyzedByName'
+  > & { error?: string };
+
+  if (!res.ok) {
+    throw new Error(data.error || 'Unable to analyze the client request right now.');
+  }
+  return data;
+}
+
+export async function detectBriefConflicts(payload: {
+  domain: ProjectDomain;
+  originalRequest: string;
+  deadline: string;
+  confirmedRequirements: Array<{ text: string; exactSourceQuote?: string }>;
+  clientResponses: Array<{ prompt: string; answer: string }>;
+}): Promise<{
+  conflicts: Array<{
+    topic: string;
+    originalValue: string;
+    newValue: string;
+    originalSource: string;
+    newSource: string;
+    explanation: string;
+    clarificationPrompt: string;
+  }>;
+}> {
+  const user = auth.currentUser;
+  if (!user) throw new Error('Please sign in to run conflict detection.');
+  const idToken = await user.getIdToken();
+
+  const res = await fetch('/api/detect-conflicts', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${idToken}`,
+    },
+    body: JSON.stringify(payload),
+  });
+
+  const data = (await res.json().catch(() => ({}))) as {
+    conflicts?: Array<{
+      topic: string;
+      originalValue: string;
+      newValue: string;
+      originalSource: string;
+      newSource: string;
+      explanation: string;
+      clarificationPrompt: string;
+    }>;
+    error?: string;
+  };
+  if (!res.ok) {
+    throw new Error(data.error || 'Unable to check for conflicts right now.');
+  }
+  return { conflicts: data.conflicts || [] };
+}
+
+export async function saveOriginalRequest(params: {
+  project: ProjectDoc;
+  existing: BriefRecordDoc | null;
+  domain: ProjectDomain;
+  originalRequest: string;
+  deadline?: string;
+  contentResources?: string;
+  actor: UserProfile;
+}): Promise<void> {
+  const { project, existing, domain, actor } = params;
+  const trimmedRequest = clampStr(params.originalRequest, 20000);
+  if (trimmedRequest.trim().length < 10) {
+    throw new Error('Please enter at least 10 characters of the original client message.');
+  }
+
+  const actorName = makeActorName(actor);
+  const nowIso = new Date().toISOString();
+  const base = makeBriefBase({ projectId: project.id, domain, actor, existing });
+  const prevReq = existing?.originalRequest || '';
+
+  const changeLog: BriefChangeLogEntry[] = [...(base.changeLog as BriefChangeLogEntry[])];
+  if (prevReq && prevReq !== trimmedRequest) {
+    changeLog.unshift({
+      id: makeLogId('chg'),
+      itemLabel: 'Original client request',
+      previousValue: clampStr(prevReq, 220),
+      newValue: clampStr(trimmedRequest, 220),
+      changedByName: actorName,
+      changedByRole: actor.role,
+      changedAt: nowIso,
+    });
+  }
+
+  try {
+    await persistBriefRecord(project.id, existing, {
+      ...base,
+      originalRequest: trimmedRequest,
+      originalRequestByUid: actor.uid,
+      originalRequestByName: actorName,
+      originalRequestAt: nowIso,
+      deadline: clampStr((params.deadline ?? existing?.deadline ?? '').trim(), 500),
+      contentResources: clampStr((params.contentResources ?? existing?.contentResources ?? '').trim(), 3000),
+      changeLog: changeLog.slice(0, 80),
+    });
+
+    if (!project.businessSummary?.trim()) {
+      await updateDoc(doc(db, 'projects', project.id), {
+        businessSummary: clampStr(trimmedRequest.trim(), VALIDATION.BUSINESS_SUMMARY_MAX),
+        updatedAt: serverTimestamp(),
+      });
+    }
+
+    await logHistory(
+      project.id,
+      'original_request_saved',
+      `${actorName} saved the original ${domain} client request.`,
+      actor
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `projects/${project.id}/briefRecords/current`);
+  }
+}
+
+export async function saveAnalysisToProject(params: {
+  project: ProjectDoc;
+  existing: BriefRecordDoc | null;
+  domain: ProjectDomain;
+  originalRequest: string;
+  analysisResult: Omit<BriefAnalysisSnapshot, 'analyzedAt' | 'analyzedByUid' | 'analyzedByName'>;
+  shareImmediately?: boolean;
+  actor: UserProfile;
+}): Promise<void> {
+  const { project, existing, domain, originalRequest, analysisResult, actor } = params;
+  const actorName = makeActorName(actor);
+  const nowIso = new Date().toISOString();
+  const base = makeBriefBase({ projectId: project.id, domain, actor, existing });
+
+  const analysis: BriefAnalysisSnapshot = {
+    ...analysisResult,
+    analyzedAt: nowIso,
+    analyzedByUid: actor.uid,
+    analyzedByName: actorName,
+  };
+
+  // Preserve any existing answers keyed by id OR identical normalized prompt
+  const existingResponses = existing?.responses || [];
+  const findPrev = (id: string, prompt: string) =>
+    existingResponses.find(
+      (r) => r.id === id || r.prompt.trim().toLowerCase() === prompt.trim().toLowerCase()
+    );
+
+  const nextResponses: ClientResponseItem[] = [];
+  const seenPrompts = new Set<string>();
+
+  for (const q of analysis.clarificationQuestions) {
+    const norm = q.question.trim().toLowerCase();
+    if (!norm || seenPrompts.has(norm)) continue;
+    seenPrompts.add(norm);
+    const prev = findPrev(q.id, q.question);
+    nextResponses.push({
+      id: q.id,
+      kind: 'question',
+      prompt: q.question,
+      priority: q.priority,
+      suggestedOptions: q.suggestedOptions || [],
+      draftAnswer: prev?.draftAnswer || '',
+      submittedAnswer: prev?.submittedAnswer || '',
+      status: prev?.status || 'unanswered',
+      previousAnswers: prev?.previousAnswers || [],
+      updatedByUid: prev?.updatedByUid || '',
+      updatedByName: prev?.updatedByName || '',
+      updatedAt: prev?.updatedAt || '',
+    });
+  }
+
+  for (let i = 0; i < analysis.missingInformation.length; i++) {
+    const miss = analysis.missingInformation[i];
+    const prompt = `Missing detail: ${miss.item}`;
+    const norm = prompt.toLowerCase();
+    if (seenPrompts.has(norm) || nextResponses.length >= 45) continue;
+    seenPrompts.add(norm);
+    const id = `miss_${i + 1}`;
+    const prev = findPrev(id, prompt);
+    nextResponses.push({
+      id,
+      kind: 'missing',
+      prompt,
+      priority: 'High',
+      suggestedOptions: [],
+      draftAnswer: prev?.draftAnswer || '',
+      submittedAnswer: prev?.submittedAnswer || '',
+      status: prev?.status || 'unanswered',
+      previousAnswers: prev?.previousAnswers || [],
+      updatedByUid: prev?.updatedByUid || '',
+      updatedByName: prev?.updatedByName || '',
+      updatedAt: prev?.updatedAt || '',
+    });
+  }
+
+  for (const reqItem of analysis.requirements) {
+    if (reqItem.status === 'Confirmed' || !reqItem.suggestedQuestion?.trim()) continue;
+    const norm = reqItem.suggestedQuestion.trim().toLowerCase();
+    if (seenPrompts.has(norm) || nextResponses.length >= 55) continue;
+    seenPrompts.add(norm);
+    const id = `rq_${reqItem.id}`;
+    const prev = findPrev(id, reqItem.suggestedQuestion);
+    nextResponses.push({
+      id,
+      kind: 'requirement',
+      prompt: reqItem.suggestedQuestion,
+      priority: reqItem.status === 'Missing' ? 'High' : 'Medium',
+      suggestedOptions: [],
+      linkedReqId: reqItem.id,
+      draftAnswer: prev?.draftAnswer || '',
+      submittedAnswer: prev?.submittedAnswer || '',
+      status: prev?.status || 'unanswered',
+      previousAnswers: prev?.previousAnswers || [],
+      updatedByUid: prev?.updatedByUid || '',
+      updatedByName: prev?.updatedByName || '',
+      updatedAt: prev?.updatedAt || '',
+    });
+  }
+
+  const changeLog: BriefChangeLogEntry[] = [
+    {
+      id: makeLogId('chg'),
+      itemLabel: 'AI Requirement Analysis',
+      previousValue: existing?.analysis
+        ? `${existing.analysis.requirements.length} requirements analyzed`
+        : 'Not analyzed yet',
+      newValue: `${analysis.requirements.length} requirements (${analysis.requirements.filter((r) => r.status === 'Confirmed').length} confirmed, ${analysis.requirements.filter((r) => r.status === 'Unclear').length} unclear, ${analysis.requirements.filter((r) => r.status === 'Missing').length} missing)`,
+      changedByName: actorName,
+      changedByRole: actor.role,
+      changedAt: nowIso,
+    },
+    ...(base.changeLog as BriefChangeLogEntry[]),
+  ].slice(0, 80);
+
+  try {
+    await persistBriefRecord(project.id, existing, {
+      ...base,
+      originalRequest: clampStr(originalRequest, 20000),
+      originalRequestByUid: existing?.originalRequestByUid || actor.uid,
+      originalRequestByName: existing?.originalRequestByName || actorName,
+      originalRequestAt: existing?.originalRequestAt || nowIso,
+      sharedWithClient: params.shareImmediately ?? base.sharedWithClient,
+      analysis,
+      responses: nextResponses.slice(0, 60),
+      changeLog,
+    });
+
+    await logHistory(
+      project.id,
+      'ai_analysis_saved',
+      `${actorName} ran AI requirement analysis (${analysis.requirements.length} items, ${analysis.vagueTerms.length} vague words, ${nextResponses.length} questions).`,
+      actor
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `projects/${project.id}/briefRecords/current`);
+  }
+}
+
+export async function toggleShareBriefWithClient(params: {
+  project: ProjectDoc;
+  existing: BriefRecordDoc;
+  shared: boolean;
+  actor: UserProfile;
+}): Promise<void> {
+  const base = makeBriefBase({
+    projectId: params.project.id,
+    domain: params.existing.domain,
+    actor: params.actor,
+    existing: params.existing,
+  });
+  try {
+    await persistBriefRecord(params.project.id, params.existing, {
+      ...base,
+      sharedWithClient: params.shared,
+    });
+    await logHistory(
+      params.project.id,
+      params.shared ? 'brief_shared' : 'brief_unshared',
+      params.shared
+        ? `${makeActorName(params.actor)} shared the analyzed brief and questions with the client.`
+        : `${makeActorName(params.actor)} paused client sharing for edits.`,
+      params.actor
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `projects/${params.project.id}/briefRecords/current`);
+  }
+}
+
+export async function saveClientBriefResponses(params: {
+  project: ProjectDoc;
+  existing: BriefRecordDoc;
+  draftsById: Record<string, string>;
+  mode: 'draft' | 'submit';
+  deadline?: string;
+  contentResources?: string;
+  detectedConflicts?: Array<{
+    topic: string;
+    originalValue: string;
+    newValue: string;
+    originalSource: string;
+    newSource: string;
+    explanation: string;
+    clarificationPrompt: string;
+  }>;
+  latestScopeAgreement?: ScopeAgreementDoc | null;
+  actor: UserProfile;
+}): Promise<{ changedCount: number; reApprovalTriggered: boolean }> {
+  const { project, existing, draftsById, mode, actor } = params;
+  const actorName = makeActorName(actor);
+  const nowIso = new Date().toISOString();
+  const base = makeBriefBase({
+    projectId: project.id,
+    domain: existing.domain,
+    actor,
+    existing,
+  });
+
+  const changeLog: BriefChangeLogEntry[] = [...(base.changeLog as BriefChangeLogEntry[])];
+  let changedCount = 0;
+
+  const nextResponses: ClientResponseItem[] = (existing.responses || []).map((item) => {
+    const rawDraft = draftsById[item.id] ?? item.draftAnswer ?? '';
+    const trimmed = clampStr(rawDraft.trim(), 1500);
+
+    if (mode === 'draft') {
+      if (trimmed === item.draftAnswer) return item;
+      return {
+        ...item,
+        draftAnswer: trimmed,
+        status: item.status === 'submitted' ? 'submitted' : trimmed ? 'draft' : 'unanswered',
+        updatedByUid: actor.uid,
+        updatedByName: actorName,
+        updatedAt: nowIso,
+      };
+    }
+
+    // Submit mode: preserve previous submitted answer instead of silently overwriting!
+    if (!trimmed) {
+      return { ...item, draftAnswer: '' };
+    }
+    const prevValue = item.submittedAnswer || '';
+    if (prevValue === trimmed && item.status === 'submitted') {
+      return item;
+    }
+
+    changedCount += 1;
+    const previousAnswers = [...(item.previousAnswers || [])];
+    if (prevValue && prevValue !== trimmed) {
+      previousAnswers.unshift({
+        value: prevValue,
+        submittedByName: item.updatedByName || 'Previous author',
+        submittedByRole: actor.role,
+        submittedAt: item.updatedAt || nowIso,
+      });
+    }
+
+    changeLog.unshift({
+      id: makeLogId('chg'),
+      itemLabel: clampStr(item.prompt, 120),
+      previousValue: prevValue ? clampStr(prevValue, 220) : 'Not answered yet',
+      newValue: clampStr(trimmed, 220),
+      changedByName: actorName,
+      changedByRole: actor.role,
+      changedAt: nowIso,
+    });
+
+    return {
+      ...item,
+      draftAnswer: trimmed,
+      submittedAnswer: trimmed,
+      status: 'submitted',
+      previousAnswers: previousAnswers.slice(0, 8),
+      updatedByUid: actor.uid,
+      updatedByName: actorName,
+      updatedAt: nowIso,
+    };
+  });
+
+  // Living brief: update deadline / contentResources change logs if edited on submit
+  const nextDeadline = clampStr((params.deadline ?? existing.deadline ?? '').trim(), 500);
+  const nextResources = clampStr((params.contentResources ?? existing.contentResources ?? '').trim(), 3000);
+  if (mode === 'submit' && nextDeadline !== (existing.deadline || '')) {
+    changedCount += 1;
+    changeLog.unshift({
+      id: makeLogId('chg'),
+      itemLabel: 'Target Deadline',
+      previousValue: existing.deadline || 'Not set',
+      newValue: nextDeadline || 'Cleared',
+      changedByName: actorName,
+      changedByRole: actor.role,
+      changedAt: nowIso,
+    });
+  }
+  if (mode === 'submit' && nextResources !== (existing.contentResources || '')) {
+    changedCount += 1;
+    changeLog.unshift({
+      id: makeLogId('chg'),
+      itemLabel: 'Content & Resources',
+      previousValue: existing.contentResources ? clampStr(existing.contentResources, 160) : 'Not set',
+      newValue: nextResources ? clampStr(nextResources, 160) : 'Cleared',
+      changedByName: actorName,
+      changedByRole: actor.role,
+      changedAt: nowIso,
+    });
+  }
+
+  // Merge newly detected conflicts without erasing existing ones
+  const nextConflicts: BriefConflictItem[] = [...(existing.conflicts || [])];
+  if (mode === 'submit' && params.detectedConflicts?.length) {
+    for (const c of params.detectedConflicts) {
+      const existsAlready = nextConflicts.some(
+        (ex) =>
+          ex.topic.toLowerCase() === c.topic.toLowerCase() &&
+          ex.newValue.toLowerCase() === c.newValue.toLowerCase()
+      );
+      if (existsAlready || nextConflicts.length >= 40) continue;
+      nextConflicts.unshift({
+        id: makeLogId('conf'),
+        topic: clampStr(c.topic, 120),
+        originalValue: clampStr(c.originalValue, 500),
+        newValue: clampStr(c.newValue, 500),
+        originalSource: clampStr(c.originalSource, 160),
+        newSource: clampStr(c.newSource, 160),
+        explanation: clampStr(c.explanation, 600),
+        clarificationPrompt: clampStr(c.clarificationPrompt, 400),
+        status: 'open',
+        resolutionNote: '',
+        resolvedByName: '',
+        resolvedAt: '',
+      });
+    }
+  }
+
+  // Living Project Brief: promote answered requirement items from Missing/Unclear -> Confirmed ONLY if no open conflict matches
+  let nextAnalysis = existing.analysis ? { ...existing.analysis } : null;
+  if (mode === 'submit' && nextAnalysis) {
+    const openConflictText = nextConflicts
+      .filter((c) => c.status === 'open')
+      .map((c) => `${c.topic} ${c.originalValue} ${c.newValue} ${c.explanation}`.toLowerCase())
+      .join(' ');
+    nextAnalysis = {
+      ...nextAnalysis,
+      requirements: nextAnalysis.requirements.map((req) => {
+        if (req.status === 'Confirmed') return req;
+        const linkedResp = nextResponses.find(
+          (r) => r.linkedReqId === req.id && r.status === 'submitted' && r.submittedAnswer.trim()
+        );
+        if (!linkedResp) return req;
+        // Never auto-confirm if there is an open conflict mentioning key words
+        const hasConflict = openConflictText.includes(req.text.toLowerCase().slice(0, 18));
+        if (hasConflict) return req;
+        return { ...req, status: 'Confirmed' as const };
+      }),
+    };
+  }
+
+  let reApprovalTriggered = false;
+  try {
+    await persistBriefRecord(project.id, existing, {
+      ...base,
+      analysis: nextAnalysis,
+      responses: nextResponses.slice(0, 60),
+      conflicts: nextConflicts.slice(0, 40),
+      changeLog: changeLog.slice(0, 80),
+      deadline: nextDeadline,
+      contentResources: nextResources,
+    });
+
+    if (mode === 'submit' && changedCount > 0) {
+      await logHistory(
+        project.id,
+        'client_responses_submitted',
+        `${actorName} submitted ${changedCount} brief update${changedCount === 1 ? '' : 's'}${
+          params.detectedConflicts?.length ? ` (${params.detectedConflicts.length} potential conflict(s) flagged)` : ''
+        }.`,
+        actor
+      );
+
+      if (
+        (project.scopeLocked || params.latestScopeAgreement?.status === 'locked') &&
+        params.latestScopeAgreement
+      ) {
+        await createNewScopeVersion({
+          project,
+          previous: params.latestScopeAgreement,
+          reason: `Client updated ${changedCount} brief response(s) after v${params.latestScopeAgreement.version} approval.`,
+          actor,
+        });
+        reApprovalTriggered = true;
+      }
+    }
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `projects/${project.id}/briefRecords/current`);
+  }
+
+  return { changedCount, reApprovalTriggered };
+}
+
+export async function addManualConflict(params: {
+  project: ProjectDoc;
+  existing: BriefRecordDoc;
+  topic: string;
+  originalValue: string;
+  newValue: string;
+  explanation: string;
+  actor: UserProfile;
+}): Promise<void> {
+  const { project, existing, actor } = params;
+  const base = makeBriefBase({ projectId: project.id, domain: existing.domain, actor, existing });
+  const conflict: BriefConflictItem = {
+    id: makeLogId('conf'),
+    topic: clampStr(params.topic.trim(), 120),
+    originalValue: clampStr(params.originalValue.trim(), 500),
+    newValue: clampStr(params.newValue.trim(), 500),
+    originalSource: 'Original request',
+    newSource: `${makeActorName(actor)} (${actor.role})`,
+    explanation: clampStr(params.explanation.trim() || 'Flagged manually for clarification.', 600),
+    clarificationPrompt: `Please confirm which value both sides agree on for "${params.topic.trim()}".`,
+    status: 'open',
+    resolutionNote: '',
+    resolvedByName: '',
+    resolvedAt: '',
+  };
+
+  try {
+    await persistBriefRecord(project.id, existing, {
+      ...base,
+      conflicts: [conflict, ...(existing.conflicts || [])].slice(0, 40),
+    });
+    await logHistory(
+      project.id,
+      'conflict_flagged',
+      `${makeActorName(actor)} flagged a conflict on "${conflict.topic}" (${conflict.originalValue} vs ${conflict.newValue}).`,
+      actor
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `projects/${project.id}/briefRecords/current`);
+  }
+}
+
+export async function resolveConflict(params: {
+  project: ProjectDoc;
+  existing: BriefRecordDoc;
+  conflictId: string;
+  resolutionNote: string;
+  latestScopeAgreement?: ScopeAgreementDoc | null;
+  actor: UserProfile;
+}): Promise<boolean> {
+  const { project, existing, conflictId, actor } = params;
+  const note = clampStr(params.resolutionNote.trim(), 1000);
+  if (!note) throw new Error('Please write the agreed decision before resolving this conflict.');
+  const actorName = makeActorName(actor);
+  const nowIso = new Date().toISOString();
+  const base = makeBriefBase({ projectId: project.id, domain: existing.domain, actor, existing });
+
+  const target = (existing.conflicts || []).find((c) => c.id === conflictId);
+  if (!target) throw new Error('Conflict item was not found.');
+
+  const nextConflicts = (existing.conflicts || []).map((c) =>
+    c.id === conflictId
+      ? {
+          ...c,
+          status: 'resolved' as const,
+          resolutionNote: note,
+          resolvedByName: actorName,
+          resolvedAt: nowIso,
+        }
+      : c
+  );
+
+  const changeLog: BriefChangeLogEntry[] = [
+    {
+      id: makeLogId('chg'),
+      itemLabel: `Conflict resolved: ${target.topic}`,
+      previousValue: `${target.originalValue} vs ${target.newValue}`,
+      newValue: clampStr(note, 220),
+      changedByName: actorName,
+      changedByRole: actor.role,
+      changedAt: nowIso,
+    },
+    ...(base.changeLog as BriefChangeLogEntry[]),
+  ].slice(0, 80);
+
+  let reApprovalTriggered = false;
+  try {
+    await persistBriefRecord(project.id, existing, {
+      ...base,
+      conflicts: nextConflicts,
+      changeLog,
+    });
+    await logHistory(
+      project.id,
+      'conflict_resolved',
+      `${actorName} resolved conflict "${target.topic}": ${note}.`,
+      actor
+    );
+    if (
+      (project.scopeLocked || params.latestScopeAgreement?.status === 'locked') &&
+      params.latestScopeAgreement
+    ) {
+      await createNewScopeVersion({
+        project,
+        previous: params.latestScopeAgreement,
+        reason: `Conflict "${target.topic}" resolved after v${params.latestScopeAgreement.version} approval.`,
+        actor,
+      });
+      reApprovalTriggered = true;
+    }
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `projects/${project.id}/briefRecords/current`);
+  }
+
+  return reApprovalTriggered;
+}
+
+export async function createNewScopeVersion(params: {
+  project: ProjectDoc;
+  previous: ScopeAgreementDoc;
+  reason: string;
+  actor: UserProfile;
+}): Promise<number> {
+  const nextVersion = params.previous.version + 1;
+  const versionId = `v${nextVersion}`;
+  const ref = doc(db, 'projects', params.project.id, 'scopeAgreements', versionId);
+
+  try {
+    await setDoc(ref, {
+      projectId: params.project.id,
+      version: nextVersion,
+      objectives: params.previous.objectives,
+      pages: params.previous.pages,
+      features: params.previous.features,
+      designPreferences: params.previous.designPreferences,
+      integrations: params.previous.integrations,
+      deliverables: params.previous.deliverables,
+      excludedFeatures: params.previous.excludedFeatures,
+      additionalRequirements: params.previous.additionalRequirements,
+      clientApproval: 'pending',
+      freelancerApproval: 'pending',
+      clientApprovedAt: null,
+      freelancerApprovedAt: null,
+      status: 'draft',
+      updatedByUid: params.actor.uid,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+
+    await updateDoc(doc(db, 'projects', params.project.id), {
+      scopeLocked: false,
+      scopeVersion: nextVersion,
+      status: 'review',
+      updatedAt: serverTimestamp(),
+    });
+
+    await logHistory(
+      params.project.id,
+      'scope_reopened',
+      `Opened Scope Agreement ${versionId} (approvals reset — both sides must approve again). Reason: ${params.reason}`,
+      params.actor
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, `projects/${params.project.id}/scopeAgreements/${versionId}`);
+  }
+
+  return nextVersion;
+}
+

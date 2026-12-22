@@ -859,6 +859,78 @@ service cloud.firestore {
         allow update: if false;
         allow delete: if false;
       }
+
+      // ---------- /briefRecords/{recordId} (Shared Original Request, AI Analysis, Client Responses, Conflicts & Living Brief) ----------
+      match /briefRecords/{recordId} {
+        allow get: if isValidId(projectId) && isValidId(recordId) && isProjectMember(projectId);
+        allow list: if isValidId(projectId) && isProjectMember(projectId);
+
+        allow create: if isVerifiedUser()
+          && isValidId(projectId)
+          && isValidId(recordId)
+          && isProjectMember(projectId)
+          && incoming().keys().hasAll([
+            'projectId', 'domain', 'originalRequest', 'originalRequestByUid', 'originalRequestByName',
+            'originalRequestAt', 'sharedWithClient', 'analysis', 'responses', 'conflicts',
+            'changeLog', 'deadline', 'contentResources', 'revisionNumber',
+            'updatedByUid', 'updatedByName', 'updatedByRole', 'createdAt', 'updatedAt'
+          ])
+          && incoming().keys().hasOnly([
+            'projectId', 'domain', 'originalRequest', 'originalRequestByUid', 'originalRequestByName',
+            'originalRequestAt', 'sharedWithClient', 'analysis', 'responses', 'conflicts',
+            'changeLog', 'deadline', 'contentResources', 'revisionNumber',
+            'updatedByUid', 'updatedByName', 'updatedByRole', 'createdAt', 'updatedAt'
+          ])
+          && incoming().projectId == projectId
+          && incoming().domain in ['Website', 'Mobile App', 'Graphic Design', 'Video Editing', 'Content Writing']
+          && incoming().originalRequest is string && incoming().originalRequest.size() <= 20000
+          && incoming().originalRequestByUid is string && incoming().originalRequestByUid.size() <= 128
+          && incoming().originalRequestByName is string && incoming().originalRequestByName.size() <= 120
+          && incoming().sharedWithClient is bool
+          && (incoming().analysis == null || incoming().analysis is map)
+          && incoming().responses is list && incoming().responses.size() <= 60
+          && incoming().conflicts is list && incoming().conflicts.size() <= 40
+          && incoming().changeLog is list && incoming().changeLog.size() <= 80
+          && incoming().deadline is string && incoming().deadline.size() <= 500
+          && incoming().contentResources is string && incoming().contentResources.size() <= 3000
+          && incoming().revisionNumber is int && incoming().revisionNumber >= 1
+          && incoming().updatedByUid == request.auth.uid
+          && incoming().updatedByName is string && incoming().updatedByName.size() >= 1 && incoming().updatedByName.size() <= 120
+          && isValidRole(incoming().updatedByRole)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+
+        allow update: if isVerifiedUser()
+          && isValidId(projectId)
+          && isValidId(recordId)
+          && isProjectMember(projectId)
+          && incoming().projectId == existing().projectId
+          && incoming().createdAt == existing().createdAt
+          && incoming().keys().hasOnly([
+            'projectId', 'domain', 'originalRequest', 'originalRequestByUid', 'originalRequestByName',
+            'originalRequestAt', 'sharedWithClient', 'analysis', 'responses', 'conflicts',
+            'changeLog', 'deadline', 'contentResources', 'revisionNumber',
+            'updatedByUid', 'updatedByName', 'updatedByRole', 'createdAt', 'updatedAt'
+          ])
+          && incoming().domain in ['Website', 'Mobile App', 'Graphic Design', 'Video Editing', 'Content Writing']
+          && incoming().originalRequest is string && incoming().originalRequest.size() <= 20000
+          && incoming().originalRequestByUid is string && incoming().originalRequestByUid.size() <= 128
+          && incoming().originalRequestByName is string && incoming().originalRequestByName.size() <= 120
+          && incoming().sharedWithClient is bool
+          && (incoming().analysis == null || incoming().analysis is map)
+          && incoming().responses is list && incoming().responses.size() <= 60
+          && incoming().conflicts is list && incoming().conflicts.size() <= 40
+          && incoming().changeLog is list && incoming().changeLog.size() <= 80
+          && incoming().deadline is string && incoming().deadline.size() <= 500
+          && incoming().contentResources is string && incoming().contentResources.size() <= 3000
+          && incoming().revisionNumber is int && incoming().revisionNumber >= existing().revisionNumber
+          && incoming().updatedByUid == request.auth.uid
+          && incoming().updatedByName is string && incoming().updatedByName.size() >= 1 && incoming().updatedByName.size() <= 120
+          && isValidRole(incoming().updatedByRole)
+          && incoming().updatedAt == request.time;
+
+        allow delete: if false;
+      }
     }
   }
 }

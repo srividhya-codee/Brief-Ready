@@ -331,6 +331,41 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["projectId", "action", "summary", "actorUid", "actorName", "actorRole", "createdAt"]
+    },
+    "BriefRecord": {
+      "title": "BriefRecord",
+      "description": "Shared living brief state holding the original client request, verified AI requirement analysis, client responses with history, conflict detection records, and change log.",
+      "type": "object",
+      "properties": {
+        "projectId": { "type": "string", "maxLength": 128 },
+        "domain": {
+          "type": "string",
+          "enum": ["Website", "Mobile App", "Graphic Design", "Video Editing", "Content Writing"]
+        },
+        "originalRequest": { "type": "string", "maxLength": 20000 },
+        "originalRequestByUid": { "type": "string", "maxLength": 128 },
+        "originalRequestByName": { "type": "string", "maxLength": 120 },
+        "originalRequestAt": { "type": "string" },
+        "sharedWithClient": { "type": "boolean" },
+        "analysis": { "type": "object" },
+        "responses": { "type": "array" },
+        "conflicts": { "type": "array" },
+        "changeLog": { "type": "array" },
+        "deadline": { "type": "string", "maxLength": 500 },
+        "contentResources": { "type": "string", "maxLength": 3000 },
+        "revisionNumber": { "type": "integer", "minimum": 1 },
+        "updatedByUid": { "type": "string", "maxLength": 128 },
+        "updatedByName": { "type": "string", "maxLength": 120 },
+        "updatedByRole": { "type": "string", "enum": ["client", "freelancer"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "projectId", "domain", "originalRequest", "originalRequestByUid", "originalRequestByName",
+        "originalRequestAt", "sharedWithClient", "analysis", "responses", "conflicts",
+        "changeLog", "deadline", "contentResources", "revisionNumber",
+        "updatedByUid", "updatedByName", "updatedByRole", "createdAt", "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -389,6 +424,10 @@
     "/projects/{projectId}/history/{entryId}": {
       "schema": { "$ref": "#/entities/HistoryEntry" },
       "description": "Append-only project history log."
+    },
+    "/projects/{projectId}/briefRecords/{recordId}": {
+      "schema": { "$ref": "#/entities/BriefRecord" },
+      "description": "Shared original client request, verified AI analysis, client responses, conflicts, and living brief change log."
     }
   }
 }

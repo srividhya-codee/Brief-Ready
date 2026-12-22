@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import { collection, onSnapshot, query } from 'firebase/firestore';
+import { collection, doc, onSnapshot, query } from 'firebase/firestore';
 import {
   AlertCircle,
   ArrowLeft,
@@ -40,6 +40,7 @@ import {
 import {
   VALIDATION,
   type BriefIntelligenceResult,
+  type BriefRecordDoc,
   type ChangeRequestDoc,
   type CommentDoc,
   type DesignBattleDoc,
@@ -59,6 +60,7 @@ import { BusinessDiscoveryPanel } from './stages/BusinessDiscoveryPanel';
 import { DesignDnaPanel } from './stages/DesignDnaPanel';
 import { DesignBattlePanel } from './stages/DesignBattlePanel';
 import { BriefIntelligencePanel } from './stages/BriefIntelligencePanel';
+import { CollaborationBriefPanel } from './stages/CollaborationBriefPanel';
 import { RequirementsCollabPanel } from './stages/RequirementsCollabPanel';
 import { ScopeLockPanel } from './stages/ScopeLockPanel';
 import { ChangeImpactPanel } from './stages/ChangeImpactPanel';
@@ -94,6 +96,8 @@ export function ProjectWorkspace({
   const [changeRequests, setChangeRequests] = useState<ChangeRequestDoc[]>([]);
   const [comments, setComments] = useState<CommentDoc[]>([]);
   const [messages, setMessages] = useState<MessageDoc[]>([]);
+  const [briefRecord, setBriefRecord] = useState<BriefRecordDoc | null>(null);
+  const [showLegacyIntel, setShowLegacyIntel] = useState(false);
   const [subError, setSubError] = useState<string | null>(null);
 
   const [pinTarget, setPinTarget] = useState<{ id: string; label: string; imageSource: string } | null>(
@@ -270,6 +274,20 @@ export function ProjectWorkspace({
         },
         () => {}
       ),
+      onSnapshot(
+        doc(db, 'projects', pid, 'briefRecords', 'current'),
+        (snap) => {
+          if (snap.exists()) {
+            setBriefRecord({
+              id: snap.id,
+              ...(snap.data() as Omit<BriefRecordDoc, 'id'>),
+            });
+          } else {
+            setBriefRecord(null);
+          }
+        },
+        () => {}
+      ),
     ];
 
     return () => {
@@ -290,7 +308,13 @@ export function ProjectWorkspace({
 
   const openPinCount = feedbackPins.filter((p) => p.status === 'pending').length;
   const openChangeCount = changeRequests.filter((c) => c.status === 'pending').length;
-  const isScopeLocked = Boolean(project.scopeLocked || scopeAgreements.some((s) => s.status === 'locked'));
+  const openConflictCount = (briefRecord?.conflicts || []).filter((c) => c.status === 'open').length;
+  const openQuestionCount = (briefRecord?.responses || []).filter((r) => r.status !== 'submitted').length;
+  const latestScope = scopeAgreements[0] || null;
+  const isScopeLocked = Boolean(
+    (latestScope?.clientApproval === 'approved' && latestScope?.freelancerApproval === 'approved') &&
+      (project.scopeLocked || latestScope?.status === 'locked')
+  );
 
   const handleSelectStage = (stageNum: number) => {
     setActiveStage(stageNum);
@@ -472,11 +496,13 @@ export function ProjectWorkspace({
                 const badgeCount =
                   st.num === 4
                     ? openPinCount
-                    : st.num === 6
-                      ? requirements.length
-                      : st.num === 8
-                        ? openChangeCount
-                        : 0;
+                    : st.num === 5
+                      ? openConflictCount + openQuestionCount
+                      : st.num === 6
+                        ? requirements.length
+                        : st.num === 8
+                          ? openChangeCount
+                          : 0;
                 return (
                   <button
                     key={st.key}
@@ -732,20 +758,62 @@ export function ProjectWorkspace({
                       <div className="pt-2 flex flex-wrap items-center gap-2.5">
                         <button
                           type="button"
-                          onClick={() => handleSelectStage(2)}
-                          className="btn-gradient-mint inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-white text-sm font-semibold cursor-pointer"
+                          onClick={() => handleSelectStage(5)}
+                          className="btn-gradient-primary inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-white text-sm font-semibold cursor-pointer"
                         >
+                          <Sparkles className="w-4 h-4" />
                           {profile.role === 'client'
-                            ? 'Submit website requirements'
-                            : 'View client requirements'}
+                            ? briefRecord?.sharedWithClient
+                              ? 'Answer clarification questions'
+                              : 'View shared AI brief'
+                            : briefRecord?.analysis
+                              ? 'Review AI analysis & client replies'
+                              : 'Enter request & run AI analysis'}
                         </button>
                         <button
                           type="button"
-                          onClick={() => handleSelectStage(6)}
+                          onClick={() => handleSelectStage(2)}
+                          className="btn-gradient-mint inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-white text-sm font-semibold cursor-pointer"
+                        >
+                          {profile.role === 'client'
+                            ? 'Submit website requirements'
+                            : 'View category form'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleSelectStage(7)}
                           className="px-4 py-2.5 rounded-xl bg-[#E9DFFF] hover:bg-[#DDD0FD] text-[#4B2E8A] text-sm font-semibold cursor-pointer"
                         >
-                          Open chat &amp; checklist
+                          Approval &amp; PDF brief
                         </button>
+                      </div>
+
+                      {/* Live Shared Brief Status Snapshot */}
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2 border-t border-slate-100 text-[11px]">
+                        <div className="rounded-lg bg-[#FFF9F2] border border-slate-200/80 px-2.5 py-2">
+                          <div className="text-[#55526B]">Original Request</div>
+                          <div className="font-bold text-[#1D1B2A]">
+                            {briefRecord?.originalRequest ? 'Saved' : 'Not entered'}
+                          </div>
+                        </div>
+                        <div className="rounded-lg bg-[#E9DFFF]/45 border border-[#CFC0F8]/70 px-2.5 py-2">
+                          <div className="text-[#4B2E8A]">AI Analysis</div>
+                          <div className="font-bold text-[#1D1B2A]">
+                            {briefRecord?.analysis
+                              ? `${briefRecord.analysis.requirements.length} items`
+                              : 'Pending'}
+                          </div>
+                        </div>
+                        <div className="rounded-lg bg-[#D9F0FF]/45 border border-[#A7DCFF]/70 px-2.5 py-2">
+                          <div className="text-[#124F7A]">Open Conflicts</div>
+                          <div className="font-bold text-[#1D1B2A] tabular-nums">{openConflictCount}</div>
+                        </div>
+                        <div className="rounded-lg bg-[#DDF4E7]/50 border border-[#B2E3C7]/70 px-2.5 py-2">
+                          <div className="text-[#165A38]">Scope Approval</div>
+                          <div className="font-bold text-[#1D1B2A]">
+                            {isScopeLocked ? 'Final Approved' : 'In Review'}
+                          </div>
+                        </div>
                       </div>
                     </div>
                   )}
@@ -1141,17 +1209,43 @@ export function ProjectWorkspace({
         )}
 
         {activeStage === 5 && (
-          <BriefIntelligencePanel
-            project={project}
-            profile={profile}
-            discoveryChoices={discoveryChoices}
-            designDnaItems={designDnaItems}
-            requirements={requirements}
-            onApplyDraft={(draft) => {
-              setIncomingScopeDraft(draft);
-              handleSelectStage(7);
-            }}
-          />
+          <div className="space-y-6">
+            <CollaborationBriefPanel
+              project={project}
+              profile={profile}
+              briefRecord={briefRecord}
+              comments={comments}
+              designDnaItems={designDnaItems}
+              latestScopeAgreement={latestScope}
+              onGoToStage={handleSelectStage}
+            />
+            <div className="pt-2">
+              <button
+                type="button"
+                onClick={() => setShowLegacyIntel((prev) => !prev)}
+                className="text-xs font-semibold text-[#4B2E8A] hover:underline cursor-pointer"
+              >
+                {showLegacyIntel
+                  ? 'Hide Smart Brief Review (optional Design DNA analyzer)'
+                  : 'Open Smart Brief Review (optional Design DNA & category analyzer)'}
+              </button>
+              {showLegacyIntel && (
+                <div className="mt-4">
+                  <BriefIntelligencePanel
+                    project={project}
+                    profile={profile}
+                    discoveryChoices={discoveryChoices}
+                    designDnaItems={designDnaItems}
+                    requirements={requirements}
+                    onApplyDraft={(draft) => {
+                      setIncomingScopeDraft(draft);
+                      handleSelectStage(7);
+                    }}
+                  />
+                </div>
+              )}
+            </div>
+          </div>
         )}
 
         {activeStage === 6 && (
@@ -1171,6 +1265,7 @@ export function ProjectWorkspace({
             scopeAgreements={scopeAgreements}
             requirements={requirements}
             designDnaItems={designDnaItems}
+            briefRecord={briefRecord}
             incomingDraft={incomingScopeDraft}
             onClearIncomingDraft={() => setIncomingScopeDraft(null)}
           />
