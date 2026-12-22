@@ -4,7 +4,9 @@ export type UserRole = 'client' | 'freelancer';
 export type ProjectStatus = 'setup' | 'discovery' | 'review' | 'approved' | 'locked';
 export type InvitationStatus = 'active' | 'requested' | 'approved' | 'rejected' | 'revoked';
 export type ApprovalState = 'pending' | 'approved' | 'rejected';
-export type DiscoveryChoiceValue = 'like' | 'dislike' | 'not_sure';
+export type DiscoveryChoiceValue = 'like' | 'dislike' | 'not_sure' | 'answered';
+export type DesignBattleDecision = 'pending' | 'a' | 'b' | 'neither';
+export type FeedbackPinStatus = 'pending' | 'resolved' | 'rejected';
 
 export const VALIDATION = {
   ID_PATTERN: /^[a-zA-Z0-9_-]+$/,
@@ -14,8 +16,10 @@ export const VALIDATION = {
   PHOTO_URL_MAX: 1000,
   PROJECT_TITLE_MAX: 140,
   PROJECT_DESC_MAX: 1000,
+  BUSINESS_SUMMARY_MAX: 2000,
   SUMMARY_MAX: 1000,
   ACTION_MAX: 80,
+  IMAGE_DATA_MAX: 190000,
 } as const;
 
 export interface UserProfile {
@@ -34,6 +38,12 @@ export interface ProjectDoc {
   description: string;
   websiteType: WebsiteTypeId;
   status: ProjectStatus;
+  currentStage?: number;
+  businessSummary?: string;
+  targetAudience?: string;
+  primaryGoal?: string;
+  scopeLocked?: boolean;
+  scopeVersion?: number;
   createdByUid: string;
   createdByRole: UserRole;
   clientUid: string | null;
@@ -61,6 +71,7 @@ export interface InvitationDoc {
   code: string;
   projectId: string;
   projectTitle: string;
+  websiteType?: WebsiteTypeId;
   targetRole: UserRole;
   status: InvitationStatus;
   expiresAt: unknown;
@@ -89,16 +100,75 @@ export interface HistoryEntryDoc {
   createdAt: unknown;
 }
 
-// Forward-declared types for Stages 4-8 (schema ready in Firestore rules & blueprint)
 export interface DiscoveryChoiceDoc {
   id: string;
   projectId: string;
   websiteType: WebsiteTypeId;
-  targetKind: 'layout' | 'feature';
+  targetKind: 'layout' | 'feature' | 'question';
   targetId: string;
   choice: DiscoveryChoiceValue;
   note: string;
   updatedByUid: string;
+  updatedAt: unknown;
+}
+
+export interface DesignDnaItemDoc {
+  id: string;
+  projectId: string;
+  kind: 'config' | 'reference';
+  title: string;
+  category: string;
+  imageSource: string;
+  likes: string;
+  dislikes: string;
+  isFavorite: boolean;
+  paletteColors: string[];
+  typographyStyle: string;
+  savedLayout: string;
+  createdByUid: string;
+  createdByName: string;
+  createdByRole: UserRole;
+  createdAt: unknown;
+  updatedAt: unknown;
+}
+
+export interface DesignBattleDoc {
+  id: string;
+  projectId: string;
+  title: string;
+  prompt: string;
+  conceptATitle: string;
+  conceptADesc: string;
+  conceptAImage: string;
+  conceptBTitle: string;
+  conceptBDesc: string;
+  conceptBImage: string;
+  decision: DesignBattleDecision;
+  feedback: string;
+  createdByUid: string;
+  createdByName: string;
+  decidedByUid: string | null;
+  decidedByName: string | null;
+  decidedAt: unknown | null;
+  createdAt: unknown;
+  updatedAt: unknown;
+}
+
+export interface FeedbackPinDoc {
+  id: string;
+  projectId: string;
+  targetId: string;
+  targetLabel: string;
+  areaLabel: string;
+  xPct: number;
+  yPct: number;
+  body: string;
+  status: FeedbackPinStatus;
+  resolutionNote: string;
+  authorUid: string;
+  authorName: string;
+  authorRole: UserRole;
+  createdAt: unknown;
   updatedAt: unknown;
 }
 
@@ -116,4 +186,102 @@ export interface RequirementDoc {
   createdByUid: string;
   createdAt: unknown;
   updatedAt: unknown;
+}
+
+export interface ScopeAgreementDoc {
+  id: string;
+  projectId: string;
+  version: number;
+  objectives: string;
+  pages: string;
+  features: string;
+  designPreferences: string;
+  integrations: string;
+  deliverables: string;
+  excludedFeatures: string;
+  additionalRequirements: string;
+  clientApproval: ApprovalState;
+  freelancerApproval: ApprovalState;
+  clientApprovedAt: unknown | null;
+  freelancerApprovedAt: unknown | null;
+  status: 'draft' | 'locked';
+  updatedByUid: string;
+  createdAt: unknown;
+  updatedAt: unknown;
+}
+
+export interface ChangeRequestDoc {
+  id: string;
+  projectId: string;
+  title: string;
+  originalRequirement: string;
+  requestedChange: string;
+  reason: string;
+  effortEstimate: string;
+  costImpact: string;
+  freelancerNote: string;
+  status: 'pending' | 'approved' | 'rejected';
+  clientApproval: ApprovalState;
+  freelancerApproval: ApprovalState;
+  requestedByUid: string;
+  requestedByName: string;
+  requestedByRole: UserRole;
+  createdAt: unknown;
+  updatedAt: unknown;
+}
+
+export interface CommentDoc {
+  id: string;
+  projectId: string;
+  targetId: string;
+  body: string;
+  authorUid: string;
+  authorName: string;
+  authorRole: UserRole;
+  createdAt: unknown;
+}
+
+export interface MessageDoc {
+  id: string;
+  projectId: string;
+  body: string;
+  senderUid: string;
+  senderName: string;
+  senderRole: UserRole;
+  createdAt: unknown;
+}
+
+export interface BriefIntelligenceResult {
+  missingRequirements: Array<{
+    title: string;
+    whyItMatters: string;
+    priority: 'High' | 'Medium' | 'Low';
+  }>;
+  conflicts: Array<{
+    issue: string;
+    recommendation: string;
+  }>;
+  followUpQuestions: Array<{
+    question: string;
+    options: string[];
+    priority: 'High' | 'Medium' | 'Low';
+  }>;
+  suggestedFeatures: Array<{
+    title: string;
+    detail: string;
+    reason: string;
+  }>;
+  designRecommendations: Array<{
+    topic: string;
+    recommendation: string;
+  }>;
+  projectBriefDraft: {
+    objectives: string;
+    pages: string;
+    features: string;
+    designPreferences: string;
+    integrations: string;
+    deliverables: string;
+    excludedFeatures: string;
+  };
 }

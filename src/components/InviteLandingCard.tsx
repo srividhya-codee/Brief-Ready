@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import {
   AlertCircle,
   ArrowLeft,
+  ArrowRight,
   CheckCircle2,
   Clock,
   KeyRound,
@@ -9,6 +10,7 @@ import {
   Lock,
   ShieldAlert,
 } from 'lucide-react';
+import { getRequirementFormConfig } from '../config/requirementForms';
 import type { InvitationDoc, UserProfile } from '../types';
 import { lookupInvitationByCode, requestToJoinProject } from '../lib/briefService';
 import { formatExpiryDate, formatRelativeDaysLeft } from '../lib/validation';
@@ -89,13 +91,13 @@ export function InviteLandingCard({
   return (
     <div className="min-h-screen bg-pastel-mesh flex items-center justify-center p-6">
       <div className="max-w-lg w-full card-saas border border-white rounded-3xl overflow-hidden shadow-2xl">
-        <div className="h-1.5 w-full bg-gradient-to-r from-sky-400 via-violet-500 to-pink-400" />
-        <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-gradient-to-r from-violet-50/50 via-white to-sky-50/50">
+        <div className="h-1 w-full bg-[#D9F0FF]" />
+        <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-[#FFF9F2]">
           <div className="flex items-center gap-2.5">
             <div className="w-8 h-8 rounded-xl logo-gradient text-white flex items-center justify-center font-display font-bold text-sm">
               B
             </div>
-            <span className="font-display font-bold text-[#1E1B2E]">BriefReady</span>
+            <span className="font-display font-bold text-[#1D1B2A]">BriefReady</span>
           </div>
           <span className="text-[11px] font-semibold uppercase tracking-wider text-sky-700 bg-sky-50 border border-sky-200 px-2.5 py-0.5 rounded-full">
             Private Invite
@@ -111,17 +113,17 @@ export function InviteLandingCard({
           {loading ? (
             <div className="py-10 flex flex-col items-center justify-center text-center">
               <Loader2 className="w-6 h-6 text-violet-600 animate-spin mb-3" />
-              <p className="text-sm text-[#5C5872]">Verifying invitation code...</p>
+              <p className="text-sm text-[#55526B]">Verifying invitation code...</p>
             </div>
           ) : !invitation ? (
             <div>
               <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-rose-100 to-orange-100 text-rose-600 flex items-center justify-center mb-4">
                 <AlertCircle className="w-6 h-6" />
               </div>
-              <h1 className="font-display text-2xl font-bold text-[#1E1B2E]">
+              <h1 className="font-display text-2xl font-bold text-[#1D1B2A]">
                 Invitation not found
               </h1>
-              <p className="mt-2 text-sm text-[#5C5872] leading-relaxed">
+              <p className="mt-2 text-sm text-[#55526B] leading-relaxed">
                 {error ||
                   'This code does not match any active invitation. Ask the project creator to share a new link or code.'}
               </p>
@@ -139,24 +141,37 @@ export function InviteLandingCard({
               <p className="text-xs font-semibold uppercase tracking-[0.12em] text-violet-700">
                 Invitation to collaborate
               </p>
-              <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#1E1B2E] mt-1">
+              <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#1D1B2A] mt-1">
                 {invitation.projectTitle}
               </h1>
+              {(() => {
+                const cat = getRequirementFormConfig(invitation.websiteType);
+                return (
+                  <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                    <span
+                      className={`inline-flex items-center text-xs font-semibold px-3 py-1 rounded-full border ${cat.accentBg} ${cat.accentText} ${cat.accentBorder}`}
+                    >
+                      Category: {cat.label}
+                    </span>
+                    <span className="text-xs text-[#55526B]">{cat.tagline}</span>
+                  </div>
+                );
+              })()}
 
               <dl className="mt-5 grid grid-cols-2 gap-4 py-4 px-4 rounded-2xl bg-slate-50/80 border border-slate-100 text-sm">
                 <div>
-                  <dt className="text-xs text-[#5C5872]">Invited by</dt>
-                  <dd className="font-semibold text-[#1E1B2E] mt-0.5">{invitation.createdByName}</dd>
+                  <dt className="text-xs text-[#55526B]">Invited by</dt>
+                  <dd className="font-semibold text-[#1D1B2A] mt-0.5">{invitation.createdByName}</dd>
                   <dd className="text-xs font-medium capitalize text-violet-700">
                     {invitation.createdByRole}
                   </dd>
                 </div>
                 <div>
-                  <dt className="text-xs text-[#5C5872]">Role requested</dt>
-                  <dd className="font-semibold text-[#1E1B2E] mt-0.5 capitalize">
+                  <dt className="text-xs text-[#55526B]">Role requested</dt>
+                  <dd className="font-semibold text-[#1D1B2A] mt-0.5 capitalize">
                     {invitation.targetRole}
                   </dd>
-                  <dd className="text-xs text-[#5C5872] flex items-center gap-1 mt-0.5">
+                  <dd className="text-xs text-[#55526B] flex items-center gap-1 mt-0.5">
                     <Clock className="w-3.5 h-3.5 text-sky-500" />
                     {expired ? 'Expired' : formatRelativeDaysLeft(invitation.expiresAt)}
                   </dd>
@@ -180,7 +195,7 @@ export function InviteLandingCard({
                     <button
                       type="button"
                       onClick={onDismiss}
-                      className="px-4 py-2.5 rounded-xl text-sm font-medium text-[#5C5872] hover:bg-slate-100 cursor-pointer"
+                      className="px-4 py-2.5 rounded-xl text-sm font-medium text-[#55526B] hover:bg-slate-100 cursor-pointer"
                     >
                       Back to dashboard
                     </button>
@@ -200,9 +215,10 @@ export function InviteLandingCard({
                   <button
                     type="button"
                     onClick={() => onOpenProject(invitation.projectId)}
-                    className="btn-gradient-mint w-full sm:w-auto px-6 py-3 rounded-xl text-white text-sm font-semibold cursor-pointer"
+                    className="btn-gradient-mint w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl text-white text-sm font-semibold cursor-pointer"
                   >
-                    Open shared workspace
+                    Enter project workspace
+                    <ArrowRight className="w-4 h-4" />
                   </button>
                 </div>
               ) : (invitation.status === 'requested' && requestedByMe) || requestedNow ? (
@@ -301,13 +317,13 @@ export function InviteLandingCard({
                 </div>
               ) : (
                 <div className="mt-6 space-y-4">
-                  <p className="text-sm text-[#5C5872] leading-relaxed">
+                  <p className="text-sm text-[#55526B] leading-relaxed">
                     Submitting a request shares your name (
-                    <span className="text-[#1E1B2E] font-semibold">{profile.displayName}</span>) and verified email (
-                    <span className="text-[#1E1B2E] font-semibold">{profile.email}</span>) with{' '}
+                    <span className="text-[#1D1B2A] font-semibold">{profile.displayName}</span>) and verified email (
+                    <span className="text-[#1D1B2A] font-semibold">{profile.email}</span>) with{' '}
                     {invitation.createdByName} so they can approve your access.
                   </p>
-                  <p className="text-xs text-[#5C5872]">
+                  <p className="text-xs text-[#55526B]">
                     Single-use code &middot; Expires {formatExpiryDate(invitation.expiresAt)}
                   </p>
 
@@ -333,7 +349,7 @@ export function InviteLandingCard({
                       type="button"
                       onClick={onDismiss}
                       disabled={submitting}
-                      className="px-4 py-3 rounded-xl text-sm font-medium text-[#5C5872] hover:bg-slate-100 cursor-pointer"
+                      className="px-4 py-3 rounded-xl text-sm font-medium text-[#55526B] hover:bg-slate-100 cursor-pointer"
                     >
                       Cancel
                     </button>

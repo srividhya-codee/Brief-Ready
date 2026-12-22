@@ -38,10 +38,6 @@ service cloud.firestore {
         && code.matches('^BR-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$');
     }
 
-    function isOptionalString(val, maxLen) {
-      return val == null || (val is string && val.size() <= maxLen);
-    }
-
     function isValidRole(role) {
       return role in ['client', 'freelancer'];
     }
@@ -91,6 +87,16 @@ service cloud.firestore {
         && parentProject(projectId).createdByUid == request.auth.uid;
     }
 
+    function isProjectClient(projectId) {
+      return isProjectMember(projectId)
+        && parentProject(projectId).clientUid == request.auth.uid;
+    }
+
+    function isProjectFreelancer(projectId) {
+      return isProjectMember(projectId)
+        && parentProject(projectId).freelancerUid == request.auth.uid;
+    }
+
     function isValidMemberUids(uids) {
       return uids is list
         && uids.size() >= 1
@@ -135,8 +141,6 @@ service cloud.firestore {
 
     // ---------- /invitations/{inviteCode} ----------
     match /invitations/{inviteCode} {
-      // Any verified signed-in user who knows the exact random 12-char code can look it up.
-      // Listing is strictly restricted to creator or requester (zero enumeration).
       allow get: if isVerifiedUser() && isValidInviteCode(inviteCode);
 
       allow list: if isVerifiedUser()
@@ -154,7 +158,7 @@ service cloud.firestore {
           'requestedAt', 'decidedAt', 'revokedAt', 'createdAt', 'updatedAt'
         ])
         && incoming().keys().hasOnly([
-          'code', 'projectId', 'projectTitle', 'targetRole', 'status', 'expiresAt',
+          'code', 'projectId', 'projectTitle', 'websiteType', 'targetRole', 'status', 'expiresAt',
           'createdByUid', 'createdByName', 'createdByRole',
           'requestedByUid', 'requestedByName', 'requestedByEmail', 'requestedByRole',
           'requestedAt', 'decidedAt', 'revokedAt', 'createdAt', 'updatedAt'
@@ -163,6 +167,7 @@ service cloud.firestore {
         && isValidId(incoming().projectId)
         && isProjectCreator(incoming().projectId)
         && incoming().projectTitle is string && incoming().projectTitle.size() >= 1 && incoming().projectTitle.size() <= 140
+        && (!('websiteType' in incoming()) || isValidWebsiteType(incoming().websiteType))
         && isValidRole(incoming().targetRole)
         && incoming().targetRole != parentProject(incoming().projectId).createdByRole
         && (
@@ -191,6 +196,8 @@ service cloud.firestore {
         && incoming().code == existing().code
         && incoming().projectId == existing().projectId
         && incoming().projectTitle == existing().projectTitle
+        && (!('websiteType' in existing()) || incoming().websiteType == existing().websiteType)
+        && (!('websiteType' in existing()) ? !('websiteType' in incoming()) : true)
         && incoming().targetRole == existing().targetRole
         && incoming().expiresAt == existing().expiresAt
         && incoming().createdByUid == existing().createdByUid
@@ -199,7 +206,6 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
-          // Transition 1: Signed-in user of the OTHER role requests to join using an active unexpired invite
           (existing().status == 'active'
             && existing().expiresAt > request.time
             && existing().createdByUid != request.auth.uid
@@ -216,7 +222,6 @@ service cloud.firestore {
             && incoming().requestedByRole == existing().targetRole
             && incoming().requestedAt == request.time)
           ||
-          // Transition 2: Project creator approves the pending join request atomically with adding member
           (existing().status == 'requested'
             && existing().expiresAt > request.time
             && existing().createdByUid == request.auth.uid
@@ -225,14 +230,12 @@ service cloud.firestore {
             && incoming().decidedAt == request.time
             && existing().requestedByUid in getAfter(/databases/$(database)/documents/projects/$(existing().projectId)).data.memberUids)
           ||
-          // Transition 3: Project creator declines the pending join request
           (existing().status == 'requested'
             && existing().createdByUid == request.auth.uid
             && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'decidedAt', 'updatedAt'])
             && incoming().status == 'rejected'
             && incoming().decidedAt == request.time)
           ||
-          // Transition 4: Project creator revokes an active or pending-request invite
           (existing().status in ['active', 'requested']
             && existing().createdByUid == request.auth.uid
             && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'revokedAt', 'updatedAt'])
@@ -258,6 +261,8 @@ service cloud.firestore {
         ])
         && incoming().keys().hasOnly([
           'title', 'description', 'websiteType', 'status',
+          'currentStage', 'businessSummary', 'targetAudience', 'primaryGoal',
+          'scopeLocked', 'scopeVersion',
           'createdByUid', 'createdByRole', 'clientUid', 'clientName',
           'freelancerUid', 'freelancerName', 'memberUids', 'lastApprovedInviteCode',
           'createdAt', 'updatedAt'
@@ -291,12 +296,23 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
-          // Action 1: Approved members edit title, description, or websiteType
+          // Action 1: Approved members edit project details, business discovery, stage, or scope status
           (request.auth.uid in existing().memberUids
-            && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'websiteType', 'updatedAt'])
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'description', 'websiteType', 'status',
+              'currentStage', 'businessSummary', 'targetAudience', 'primaryGoal',
+              'scopeLocked', 'scopeVersion', 'updatedAt'
+            ])
             && incoming().title is string && incoming().title.size() >= 1 && incoming().title.size() <= 140
             && incoming().description is string && incoming().description.size() <= 1000
-            && isValidWebsiteType(incoming().websiteType))
+            && isValidWebsiteType(incoming().websiteType)
+            && isValidProjectStatus(incoming().status)
+            && (!('currentStage' in incoming()) || (incoming().currentStage is int && incoming().currentStage >= 1 && incoming().currentStage <= 8))
+            && (!('businessSummary' in incoming()) || (incoming().businessSummary is string && incoming().businessSummary.size() <= 2000))
+            && (!('targetAudience' in incoming()) || (incoming().targetAudience is string && incoming().targetAudience.size() <= 500))
+            && (!('primaryGoal' in incoming()) || (incoming().primaryGoal is string && incoming().primaryGoal.size() <= 500))
+            && (!('scopeLocked' in incoming()) || incoming().scopeLocked is bool)
+            && (!('scopeVersion' in incoming()) || (incoming().scopeVersion is int && incoming().scopeVersion >= 1)))
           ||
           // Action 2: Creator approves a pending invitation join request atomically
           (existing().createdByUid == request.auth.uid
@@ -334,7 +350,7 @@ service cloud.firestore {
         && existing().createdByUid == request.auth.uid
         && existing().memberUids.size() == 1;
 
-      // ---------- /projects/{projectId}/members/{memberUid} ----------
+      // ---------- /members/{memberUid} ----------
       match /members/{memberUid} {
         allow get: if isValidId(projectId) && isValidId(memberUid) && isProjectMember(projectId);
         allow list: if isValidId(projectId) && isProjectMember(projectId);
@@ -362,7 +378,7 @@ service cloud.firestore {
         allow delete: if false;
       }
 
-      // ---------- /projects/{projectId}/discoveryChoices/{choiceId} (Stage 4 ready) ----------
+      // ---------- /discoveryChoices/{choiceId} ----------
       match /discoveryChoices/{choiceId} {
         allow get: if isValidId(projectId) && isValidId(choiceId) && isProjectMember(projectId);
         allow list: if isValidId(projectId) && isProjectMember(projectId);
@@ -375,9 +391,9 @@ service cloud.firestore {
           && incoming().keys().hasOnly(['projectId', 'websiteType', 'targetKind', 'targetId', 'choice', 'note', 'updatedByUid', 'updatedAt'])
           && incoming().projectId == projectId
           && isValidWebsiteType(incoming().websiteType)
-          && incoming().targetKind in ['layout', 'feature']
+          && incoming().targetKind in ['layout', 'feature', 'question']
           && incoming().targetId is string && incoming().targetId.size() >= 1 && incoming().targetId.size() <= 100
-          && incoming().choice in ['like', 'dislike', 'not_sure']
+          && incoming().choice in ['like', 'dislike', 'not_sure', 'answered']
           && incoming().note is string && incoming().note.size() <= 1000
           && incoming().updatedByUid == request.auth.uid
           && incoming().updatedAt == request.time;
@@ -385,7 +401,189 @@ service cloud.firestore {
         allow delete: if isValidId(projectId) && isValidId(choiceId) && isProjectMember(projectId);
       }
 
-      // ---------- /projects/{projectId}/requirements/{reqId} (Stage 5-8 ready) ----------
+      // ---------- /designDna/{itemId} ----------
+      match /designDna/{itemId} {
+        allow get: if isValidId(projectId) && isValidId(itemId) && isProjectMember(projectId);
+        allow list: if isValidId(projectId) && isProjectMember(projectId);
+
+        allow create: if isVerifiedUser()
+          && isValidId(projectId)
+          && isValidId(itemId)
+          && isProjectMember(projectId)
+          && incoming().keys().hasAll([
+            'projectId', 'kind', 'title', 'category', 'imageSource', 'likes', 'dislikes',
+            'isFavorite', 'paletteColors', 'typographyStyle', 'savedLayout',
+            'createdByUid', 'createdByName', 'createdByRole', 'createdAt', 'updatedAt'
+          ])
+          && incoming().keys().hasOnly([
+            'projectId', 'kind', 'title', 'category', 'imageSource', 'likes', 'dislikes',
+            'isFavorite', 'paletteColors', 'typographyStyle', 'savedLayout',
+            'createdByUid', 'createdByName', 'createdByRole', 'createdAt', 'updatedAt'
+          ])
+          && incoming().projectId == projectId
+          && incoming().kind in ['config', 'reference']
+          && incoming().title is string && incoming().title.size() <= 140
+          && incoming().category is string && incoming().category.size() <= 60
+          && incoming().imageSource is string && incoming().imageSource.size() <= 200000
+          && incoming().likes is string && incoming().likes.size() <= 1000
+          && incoming().dislikes is string && incoming().dislikes.size() <= 1000
+          && incoming().isFavorite is bool
+          && incoming().paletteColors is list && incoming().paletteColors.size() <= 8
+          && incoming().typographyStyle is string && incoming().typographyStyle.size() <= 80
+          && incoming().savedLayout is string && incoming().savedLayout.size() <= 100
+          && incoming().createdByUid == request.auth.uid
+          && isValidRole(incoming().createdByRole)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+
+        allow update: if isVerifiedUser()
+          && isValidId(projectId)
+          && isValidId(itemId)
+          && isProjectMember(projectId)
+          && incoming().projectId == existing().projectId
+          && incoming().kind == existing().kind
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'category', 'imageSource', 'likes', 'dislikes',
+            'isFavorite', 'paletteColors', 'typographyStyle', 'savedLayout', 'updatedAt'
+          ])
+          && incoming().title is string && incoming().title.size() <= 140
+          && incoming().category is string && incoming().category.size() <= 60
+          && incoming().imageSource is string && incoming().imageSource.size() <= 200000
+          && incoming().likes is string && incoming().likes.size() <= 1000
+          && incoming().dislikes is string && incoming().dislikes.size() <= 1000
+          && incoming().isFavorite is bool
+          && incoming().paletteColors is list && incoming().paletteColors.size() <= 8
+          && incoming().typographyStyle is string && incoming().typographyStyle.size() <= 80
+          && incoming().savedLayout is string && incoming().savedLayout.size() <= 100
+          && incoming().updatedAt == request.time;
+
+        allow delete: if isValidId(projectId) && isValidId(itemId) && isProjectMember(projectId);
+      }
+
+      // ---------- /designBattles/{battleId} ----------
+      match /designBattles/{battleId} {
+        allow get: if isValidId(projectId) && isValidId(battleId) && isProjectMember(projectId);
+        allow list: if isValidId(projectId) && isProjectMember(projectId);
+
+        allow create: if isVerifiedUser()
+          && isValidId(projectId)
+          && isValidId(battleId)
+          && isProjectMember(projectId)
+          && incoming().keys().hasAll([
+            'projectId', 'title', 'prompt',
+            'conceptATitle', 'conceptADesc', 'conceptAImage',
+            'conceptBTitle', 'conceptBDesc', 'conceptBImage',
+            'decision', 'feedback', 'createdByUid', 'createdByName',
+            'decidedByUid', 'decidedByName', 'decidedAt', 'createdAt', 'updatedAt'
+          ])
+          && incoming().keys().hasOnly([
+            'projectId', 'title', 'prompt',
+            'conceptATitle', 'conceptADesc', 'conceptAImage',
+            'conceptBTitle', 'conceptBDesc', 'conceptBImage',
+            'decision', 'feedback', 'createdByUid', 'createdByName',
+            'decidedByUid', 'decidedByName', 'decidedAt', 'createdAt', 'updatedAt'
+          ])
+          && incoming().projectId == projectId
+          && incoming().title is string && incoming().title.size() >= 1 && incoming().title.size() <= 140
+          && incoming().prompt is string && incoming().prompt.size() <= 1000
+          && incoming().conceptATitle is string && incoming().conceptATitle.size() >= 1 && incoming().conceptATitle.size() <= 100
+          && incoming().conceptADesc is string && incoming().conceptADesc.size() <= 800
+          && incoming().conceptAImage is string && incoming().conceptAImage.size() <= 200000
+          && incoming().conceptBTitle is string && incoming().conceptBTitle.size() >= 1 && incoming().conceptBTitle.size() <= 100
+          && incoming().conceptBDesc is string && incoming().conceptBDesc.size() <= 800
+          && incoming().conceptBImage is string && incoming().conceptBImage.size() <= 200000
+          && incoming().decision == 'pending'
+          && incoming().feedback == ''
+          && incoming().createdByUid == request.auth.uid
+          && incoming().decidedByUid == null
+          && incoming().decidedByName == null
+          && incoming().decidedAt == null
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+
+        allow update: if isVerifiedUser()
+          && isValidId(projectId)
+          && isValidId(battleId)
+          && isProjectMember(projectId)
+          && incoming().projectId == existing().projectId
+          && incoming().createdByUid == existing().createdByUid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            // Client submits Design A / Design B / Neither decision
+            (isProjectClient(projectId)
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'decision', 'feedback', 'decidedByUid', 'decidedByName', 'decidedAt', 'updatedAt'
+              ])
+              && incoming().decision in ['a', 'b', 'neither']
+              && incoming().feedback is string && incoming().feedback.size() <= 1500
+              && incoming().decidedByUid == request.auth.uid
+              && incoming().decidedAt == request.time)
+            ||
+            // Solo-project fallback: creator testing before client joins, or freelancer updating concept details
+            (isProjectFreelancer(projectId)
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'title', 'prompt', 'conceptATitle', 'conceptADesc', 'conceptAImage',
+                'conceptBTitle', 'conceptBDesc', 'conceptBImage', 'updatedAt'
+              ])
+              && incoming().title is string && incoming().title.size() >= 1 && incoming().title.size() <= 140
+              && incoming().conceptAImage is string && incoming().conceptAImage.size() <= 200000
+              && incoming().conceptBImage is string && incoming().conceptBImage.size() <= 200000)
+          );
+
+        allow delete: if isValidId(projectId) && isValidId(battleId) && isProjectMember(projectId) && existing().createdByUid == request.auth.uid;
+      }
+
+      // ---------- /feedbackPins/{pinId} ----------
+      match /feedbackPins/{pinId} {
+        allow get: if isValidId(projectId) && isValidId(pinId) && isProjectMember(projectId);
+        allow list: if isValidId(projectId) && isProjectMember(projectId);
+
+        allow create: if isVerifiedUser()
+          && isValidId(projectId)
+          && isValidId(pinId)
+          && isProjectMember(projectId)
+          && incoming().keys().hasAll([
+            'projectId', 'targetId', 'targetLabel', 'areaLabel',
+            'xPct', 'yPct', 'body', 'status', 'resolutionNote',
+            'authorUid', 'authorName', 'authorRole', 'createdAt', 'updatedAt'
+          ])
+          && incoming().keys().hasOnly([
+            'projectId', 'targetId', 'targetLabel', 'areaLabel',
+            'xPct', 'yPct', 'body', 'status', 'resolutionNote',
+            'authorUid', 'authorName', 'authorRole', 'createdAt', 'updatedAt'
+          ])
+          && incoming().projectId == projectId
+          && incoming().targetId is string && incoming().targetId.size() >= 1 && incoming().targetId.size() <= 128
+          && incoming().targetLabel is string && incoming().targetLabel.size() <= 140
+          && incoming().areaLabel is string && incoming().areaLabel.size() <= 100
+          && incoming().xPct is number && incoming().xPct >= 0 && incoming().xPct <= 100
+          && incoming().yPct is number && incoming().yPct >= 0 && incoming().yPct <= 100
+          && incoming().body is string && incoming().body.size() >= 1 && incoming().body.size() <= 1500
+          && incoming().status == 'pending'
+          && incoming().resolutionNote == ''
+          && incoming().authorUid == request.auth.uid
+          && isValidRole(incoming().authorRole)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+
+        allow update: if isVerifiedUser()
+          && isValidId(projectId)
+          && isValidId(pinId)
+          && isProjectMember(projectId)
+          && incoming().projectId == existing().projectId
+          && incoming().authorUid == existing().authorUid
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'resolutionNote', 'body', 'updatedAt'])
+          && incoming().status in ['pending', 'resolved', 'rejected']
+          && incoming().resolutionNote is string && incoming().resolutionNote.size() <= 1000
+          && incoming().body is string && incoming().body.size() >= 1 && incoming().body.size() <= 1500
+          && incoming().updatedAt == request.time;
+
+        allow delete: if isValidId(projectId) && isValidId(pinId) && isProjectMember(projectId) && existing().authorUid == request.auth.uid;
+      }
+
+      // ---------- /requirements/{reqId} ----------
       match /requirements/{reqId} {
         allow get: if isValidId(projectId) && isValidId(reqId) && isProjectMember(projectId);
         allow list: if isValidId(projectId) && isProjectMember(projectId);
@@ -410,7 +608,6 @@ service cloud.firestore {
           && incoming().source in ['client', 'freelancer', 'ai_suggested']
           && incoming().reason is string && incoming().reason.size() <= 1000
           && incoming().status in ['confirmed', 'pending', 'missing', 'excluded', 'scope_change']
-          // AI suggestions are NEVER automatically confirmed
           && (incoming().source != 'ai_suggested' || incoming().status != 'confirmed')
           && incoming().clientApproval == 'pending'
           && incoming().freelancerApproval == 'pending'
@@ -447,7 +644,157 @@ service cloud.firestore {
         allow delete: if isValidId(projectId) && isValidId(reqId) && isProjectMember(projectId);
       }
 
-      // ---------- /projects/{projectId}/comments/{commentId} (Stage 6 ready) ----------
+      // ---------- /scopeAgreements/{versionId} ----------
+      match /scopeAgreements/{versionId} {
+        allow get: if isValidId(projectId) && isValidId(versionId) && isProjectMember(projectId);
+        allow list: if isValidId(projectId) && isProjectMember(projectId);
+
+        allow create: if isVerifiedUser()
+          && isValidId(projectId)
+          && isValidId(versionId)
+          && isProjectMember(projectId)
+          && incoming().keys().hasAll([
+            'projectId', 'version', 'objectives', 'pages', 'features', 'designPreferences',
+            'integrations', 'deliverables', 'excludedFeatures', 'additionalRequirements',
+            'clientApproval', 'freelancerApproval', 'clientApprovedAt', 'freelancerApprovedAt',
+            'status', 'updatedByUid', 'createdAt', 'updatedAt'
+          ])
+          && incoming().keys().hasOnly([
+            'projectId', 'version', 'objectives', 'pages', 'features', 'designPreferences',
+            'integrations', 'deliverables', 'excludedFeatures', 'additionalRequirements',
+            'clientApproval', 'freelancerApproval', 'clientApprovedAt', 'freelancerApprovedAt',
+            'status', 'updatedByUid', 'createdAt', 'updatedAt'
+          ])
+          && incoming().projectId == projectId
+          && incoming().version is int && incoming().version >= 1
+          && incoming().clientApproval == 'pending'
+          && incoming().freelancerApproval == 'pending'
+          && incoming().clientApprovedAt == null
+          && incoming().freelancerApprovedAt == null
+          && incoming().status == 'draft'
+          && incoming().updatedByUid == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+
+        allow update: if isVerifiedUser()
+          && isValidId(projectId)
+          && isValidId(versionId)
+          && isProjectMember(projectId)
+          && incoming().projectId == existing().projectId
+          && incoming().version == existing().version
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedByUid == request.auth.uid
+          && incoming().updatedAt == request.time
+          && (
+            // Client changes ONLY clientApproval (auto-locks if freelancer already approved)
+            (isProjectClient(projectId)
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'clientApproval', 'clientApprovedAt', 'status', 'updatedByUid', 'updatedAt'
+              ])
+              && isValidApproval(incoming().clientApproval)
+              && (
+                (incoming().clientApproval == 'approved' && existing().freelancerApproval == 'approved' && incoming().status == 'locked')
+                || (incoming().status == 'draft' && !(incoming().clientApproval == 'approved' && existing().freelancerApproval == 'approved'))
+              ))
+            ||
+            // Freelancer changes ONLY freelancerApproval (auto-locks if client already approved)
+            (isProjectFreelancer(projectId)
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'freelancerApproval', 'freelancerApprovedAt', 'status', 'updatedByUid', 'updatedAt'
+              ])
+              && isValidApproval(incoming().freelancerApproval)
+              && (
+                (incoming().freelancerApproval == 'approved' && existing().clientApproval == 'approved' && incoming().status == 'locked')
+                || (incoming().status == 'draft' && !(incoming().freelancerApproval == 'approved' && existing().clientApproval == 'approved'))
+              ))
+            ||
+            // Editing draft scope resets BOTH approvals to pending
+            (existing().status == 'draft'
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'objectives', 'pages', 'features', 'designPreferences',
+                'integrations', 'deliverables', 'excludedFeatures', 'additionalRequirements',
+                'clientApproval', 'freelancerApproval', 'clientApprovedAt', 'freelancerApprovedAt',
+                'status', 'updatedByUid', 'updatedAt'
+              ])
+              && incoming().clientApproval == 'pending'
+              && incoming().freelancerApproval == 'pending'
+              && incoming().clientApprovedAt == null
+              && incoming().freelancerApprovedAt == null
+              && incoming().status == 'draft')
+          );
+
+        allow delete: if false;
+      }
+
+      // ---------- /changeRequests/{changeId} ----------
+      match /changeRequests/{changeId} {
+        allow get: if isValidId(projectId) && isValidId(changeId) && isProjectMember(projectId);
+        allow list: if isValidId(projectId) && isProjectMember(projectId);
+
+        allow create: if isVerifiedUser()
+          && isValidId(projectId)
+          && isValidId(changeId)
+          && isProjectMember(projectId)
+          && incoming().keys().hasAll([
+            'projectId', 'title', 'originalRequirement', 'requestedChange', 'reason',
+            'effortEstimate', 'costImpact', 'freelancerNote', 'status',
+            'clientApproval', 'freelancerApproval',
+            'requestedByUid', 'requestedByName', 'requestedByRole', 'createdAt', 'updatedAt'
+          ])
+          && incoming().keys().hasOnly([
+            'projectId', 'title', 'originalRequirement', 'requestedChange', 'reason',
+            'effortEstimate', 'costImpact', 'freelancerNote', 'status',
+            'clientApproval', 'freelancerApproval',
+            'requestedByUid', 'requestedByName', 'requestedByRole', 'createdAt', 'updatedAt'
+          ])
+          && incoming().projectId == projectId
+          && incoming().title is string && incoming().title.size() >= 1 && incoming().title.size() <= 160
+          && incoming().originalRequirement is string && incoming().originalRequirement.size() <= 2000
+          && incoming().requestedChange is string && incoming().requestedChange.size() >= 1 && incoming().requestedChange.size() <= 2000
+          && incoming().reason is string && incoming().reason.size() <= 1500
+          && incoming().effortEstimate is string && incoming().effortEstimate.size() <= 200
+          && incoming().costImpact is string && incoming().costImpact.size() <= 200
+          && incoming().freelancerNote is string && incoming().freelancerNote.size() <= 1000
+          // NEVER auto-approved on creation
+          && incoming().status == 'pending'
+          && incoming().clientApproval == 'pending'
+          && incoming().freelancerApproval == 'pending'
+          && incoming().requestedByUid == request.auth.uid
+          && isValidRole(incoming().requestedByRole)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+
+        allow update: if isVerifiedUser()
+          && isValidId(projectId)
+          && isValidId(changeId)
+          && isProjectMember(projectId)
+          && incoming().projectId == existing().projectId
+          && incoming().requestedByUid == existing().requestedByUid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            (isProjectClient(projectId)
+              && incoming().diff(existing()).affectedKeys().hasOnly(['clientApproval', 'status', 'updatedAt'])
+              && isValidApproval(incoming().clientApproval)
+              && incoming().status in ['pending', 'approved', 'rejected']
+              && (incoming().status != 'approved' || (incoming().clientApproval == 'approved' && existing().freelancerApproval == 'approved')))
+            ||
+            (isProjectFreelancer(projectId)
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'effortEstimate', 'costImpact', 'freelancerNote', 'freelancerApproval', 'status', 'updatedAt'
+              ])
+              && incoming().effortEstimate is string && incoming().effortEstimate.size() <= 200
+              && incoming().costImpact is string && incoming().costImpact.size() <= 200
+              && incoming().freelancerNote is string && incoming().freelancerNote.size() <= 1000
+              && isValidApproval(incoming().freelancerApproval)
+              && incoming().status in ['pending', 'approved', 'rejected']
+              && (incoming().status != 'approved' || (incoming().freelancerApproval == 'approved' && existing().clientApproval == 'approved')))
+          );
+
+        allow delete: if false;
+      }
+
+      // ---------- /comments/{commentId} ----------
       match /comments/{commentId} {
         allow get: if isValidId(projectId) && isValidId(commentId) && isProjectMember(projectId);
         allow list: if isValidId(projectId) && isProjectMember(projectId);
@@ -459,7 +806,7 @@ service cloud.firestore {
           && incoming().keys().hasAll(['projectId', 'targetId', 'body', 'authorUid', 'authorName', 'authorRole', 'createdAt'])
           && incoming().keys().hasOnly(['projectId', 'targetId', 'body', 'authorUid', 'authorName', 'authorRole', 'createdAt'])
           && incoming().projectId == projectId
-          && isValidId(incoming().targetId)
+          && incoming().targetId is string && incoming().targetId.size() >= 1 && incoming().targetId.size() <= 128
           && incoming().body is string && incoming().body.size() >= 1 && incoming().body.size() <= 2000
           && incoming().authorUid == request.auth.uid
           && isValidRole(incoming().authorRole)
@@ -469,7 +816,7 @@ service cloud.firestore {
         allow delete: if isVerifiedUser() && isProjectMember(projectId) && existing().authorUid == request.auth.uid;
       }
 
-      // ---------- /projects/{projectId}/messages/{messageId} (Stage 6 ready) ----------
+      // ---------- /messages/{messageId} ----------
       match /messages/{messageId} {
         allow get: if isValidId(projectId) && isValidId(messageId) && isProjectMember(projectId);
         allow list: if isValidId(projectId) && isProjectMember(projectId);
@@ -490,7 +837,7 @@ service cloud.firestore {
         allow delete: if false;
       }
 
-      // ---------- /projects/{projectId}/history/{entryId} (Append-only) ----------
+      // ---------- /history/{entryId} (Append-only) ----------
       match /history/{entryId} {
         allow get: if isValidId(projectId) && isValidId(entryId) && isProjectMember(projectId);
         allow list: if isValidId(projectId) && isProjectMember(projectId);

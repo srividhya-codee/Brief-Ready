@@ -30,6 +30,12 @@
           "type": "string",
           "enum": ["setup", "discovery", "review", "approved", "locked"]
         },
+        "currentStage": { "type": "integer", "minimum": 1, "maximum": 8 },
+        "businessSummary": { "type": "string", "maxLength": 2000 },
+        "targetAudience": { "type": "string", "maxLength": 500 },
+        "primaryGoal": { "type": "string", "maxLength": 500 },
+        "scopeLocked": { "type": "boolean" },
+        "scopeVersion": { "type": "integer" },
         "createdByUid": { "type": "string", "maxLength": 128 },
         "createdByRole": { "type": "string", "enum": ["client", "freelancer"] },
         "clientUid": { "type": "string", "maxLength": 128 },
@@ -64,12 +70,16 @@
     },
     "Invitation": {
       "title": "Invitation",
-      "description": "Single-use, 7-day expiring, revocable invite code and link. A signed-in user of the other role requests to join; creator approves.",
+      "description": "Single-use, 7-day expiring, revocable invite code and link.",
       "type": "object",
       "properties": {
         "code": { "type": "string", "pattern": "^BR-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$" },
         "projectId": { "type": "string", "maxLength": 128 },
         "projectTitle": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "websiteType": {
+          "type": "string",
+          "enum": ["bakery", "tailoring", "custom", "ecommerce", "restaurant", "educational", "portfolio", "business"]
+        },
         "targetRole": { "type": "string", "enum": ["client", "freelancer"] },
         "status": { "type": "string", "enum": ["active", "requested", "approved", "rejected", "revoked"] },
         "expiresAt": { "type": "string", "format": "date-time" },
@@ -95,7 +105,7 @@
     },
     "DiscoveryChoice": {
       "title": "DiscoveryChoice",
-      "description": "Stage 4 visual showcase choice (Like, Dislike, Not sure) tied to website-type config entries.",
+      "description": "Visual showcase choice (Like, Dislike, Not sure) or discovery answer.",
       "type": "object",
       "properties": {
         "projectId": { "type": "string", "maxLength": 128 },
@@ -103,18 +113,100 @@
           "type": "string",
           "enum": ["bakery", "tailoring", "custom", "ecommerce", "restaurant", "educational", "portfolio", "business"]
         },
-        "targetKind": { "type": "string", "enum": ["layout", "feature"] },
+        "targetKind": { "type": "string", "enum": ["layout", "feature", "question"] },
         "targetId": { "type": "string", "minLength": 1, "maxLength": 100 },
-        "choice": { "type": "string", "enum": ["like", "dislike", "not_sure"] },
+        "choice": { "type": "string", "enum": ["like", "dislike", "not_sure", "answered"] },
         "note": { "type": "string", "maxLength": 1000 },
         "updatedByUid": { "type": "string", "maxLength": 128 },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["projectId", "websiteType", "targetKind", "targetId", "choice", "note", "updatedByUid", "updatedAt"]
     },
+    "DesignDnaItem": {
+      "title": "DesignDnaItem",
+      "description": "Design DNA preference config or saved inspiration reference with likes, dislikes, and favorite flag.",
+      "type": "object",
+      "properties": {
+        "projectId": { "type": "string", "maxLength": 128 },
+        "kind": { "type": "string", "enum": ["config", "reference"] },
+        "title": { "type": "string", "maxLength": 140 },
+        "category": { "type": "string", "maxLength": 60 },
+        "imageSource": { "type": "string", "maxLength": 200000 },
+        "likes": { "type": "string", "maxLength": 1000 },
+        "dislikes": { "type": "string", "maxLength": 1000 },
+        "isFavorite": { "type": "boolean" },
+        "paletteColors": { "type": "array" },
+        "typographyStyle": { "type": "string", "maxLength": 80 },
+        "savedLayout": { "type": "string", "maxLength": 100 },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "createdByName": { "type": "string", "maxLength": 120 },
+        "createdByRole": { "type": "string", "enum": ["client", "freelancer"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["projectId", "kind", "title", "category", "imageSource", "likes", "dislikes", "isFavorite", "paletteColors", "typographyStyle", "savedLayout", "createdByUid", "createdByName", "createdByRole", "createdAt", "updatedAt"]
+    },
+    "DesignBattle": {
+      "title": "DesignBattle",
+      "description": "Side-by-side Design A vs Design B comparison presented by freelancer and decided by client.",
+      "type": "object",
+      "properties": {
+        "projectId": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "prompt": { "type": "string", "maxLength": 1000 },
+        "conceptATitle": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "conceptADesc": { "type": "string", "maxLength": 800 },
+        "conceptAImage": { "type": "string", "maxLength": 200000 },
+        "conceptBTitle": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "conceptBDesc": { "type": "string", "maxLength": 800 },
+        "conceptBImage": { "type": "string", "maxLength": 200000 },
+        "decision": { "type": "string", "enum": ["pending", "a", "b", "neither"] },
+        "feedback": { "type": "string", "maxLength": 1500 },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "createdByName": { "type": "string", "maxLength": 120 },
+        "decidedByUid": { "type": "string", "maxLength": 128 },
+        "decidedByName": { "type": "string", "maxLength": 120 },
+        "decidedAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "projectId", "title", "prompt",
+        "conceptATitle", "conceptADesc", "conceptAImage",
+        "conceptBTitle", "conceptBDesc", "conceptBImage",
+        "decision", "feedback", "createdByUid", "createdByName",
+        "decidedByUid", "decidedByName", "decidedAt", "createdAt", "updatedAt"
+      ]
+    },
+    "FeedbackPin": {
+      "title": "FeedbackPin",
+      "description": "Pinned comment directly on a design preview coordinate with Pending/Resolved/Rejected status.",
+      "type": "object",
+      "properties": {
+        "projectId": { "type": "string", "maxLength": 128 },
+        "targetId": { "type": "string", "maxLength": 128 },
+        "targetLabel": { "type": "string", "maxLength": 140 },
+        "areaLabel": { "type": "string", "maxLength": 100 },
+        "xPct": { "type": "number" },
+        "yPct": { "type": "number" },
+        "body": { "type": "string", "minLength": 1, "maxLength": 1500 },
+        "status": { "type": "string", "enum": ["pending", "resolved", "rejected"] },
+        "resolutionNote": { "type": "string", "maxLength": 1000 },
+        "authorUid": { "type": "string", "maxLength": 128 },
+        "authorName": { "type": "string", "maxLength": 120 },
+        "authorRole": { "type": "string", "enum": ["client", "freelancer"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "projectId", "targetId", "targetLabel", "areaLabel",
+        "xPct", "yPct", "body", "status", "resolutionNote",
+        "authorUid", "authorName", "authorRole", "createdAt", "updatedAt"
+      ]
+    },
     "Requirement": {
       "title": "Requirement",
-      "description": "Stage 5-8 website requirement with separate client and freelancer approval. AI suggestions never auto-confirm.",
+      "description": "Website requirement with separate client and freelancer approval. AI suggestions never auto-confirm.",
       "type": "object",
       "properties": {
         "projectId": { "type": "string", "maxLength": 128 },
@@ -136,9 +228,69 @@
         "createdByUid", "createdAt", "updatedAt"
       ]
     },
+    "ScopeAgreement": {
+      "title": "ScopeAgreement",
+      "description": "Structured Scope Lock agreement reviewed and approved separately by client and freelancer.",
+      "type": "object",
+      "properties": {
+        "projectId": { "type": "string", "maxLength": 128 },
+        "version": { "type": "integer" },
+        "objectives": { "type": "string", "maxLength": 3000 },
+        "pages": { "type": "string", "maxLength": 3000 },
+        "features": { "type": "string", "maxLength": 4000 },
+        "designPreferences": { "type": "string", "maxLength": 3000 },
+        "integrations": { "type": "string", "maxLength": 2000 },
+        "deliverables": { "type": "string", "maxLength": 3000 },
+        "excludedFeatures": { "type": "string", "maxLength": 3000 },
+        "additionalRequirements": { "type": "string", "maxLength": 3000 },
+        "clientApproval": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "freelancerApproval": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "clientApprovedAt": { "type": "string", "format": "date-time" },
+        "freelancerApprovedAt": { "type": "string", "format": "date-time" },
+        "status": { "type": "string", "enum": ["draft", "locked"] },
+        "updatedByUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "projectId", "version", "objectives", "pages", "features", "designPreferences",
+        "integrations", "deliverables", "excludedFeatures", "additionalRequirements",
+        "clientApproval", "freelancerApproval", "clientApprovedAt", "freelancerApprovedAt",
+        "status", "updatedByUid", "createdAt", "updatedAt"
+      ]
+    },
+    "ChangeRequest": {
+      "title": "ChangeRequest",
+      "description": "Post-scope change request comparing original approved requirement against requested change. Never auto-approved.",
+      "type": "object",
+      "properties": {
+        "projectId": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "originalRequirement": { "type": "string", "maxLength": 2000 },
+        "requestedChange": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "reason": { "type": "string", "maxLength": 1500 },
+        "effortEstimate": { "type": "string", "maxLength": 200 },
+        "costImpact": { "type": "string", "maxLength": 200 },
+        "freelancerNote": { "type": "string", "maxLength": 1000 },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "clientApproval": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "freelancerApproval": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "requestedByUid": { "type": "string", "maxLength": 128 },
+        "requestedByName": { "type": "string", "maxLength": 120 },
+        "requestedByRole": { "type": "string", "enum": ["client", "freelancer"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "projectId", "title", "originalRequirement", "requestedChange", "reason",
+        "effortEstimate", "costImpact", "freelancerNote", "status",
+        "clientApproval", "freelancerApproval",
+        "requestedByUid", "requestedByName", "requestedByRole", "createdAt", "updatedAt"
+      ]
+    },
     "Comment": {
       "title": "Comment",
-      "description": "Stage 6 contextual comment anchored to a requirement or discovery choice.",
+      "description": "Contextual comment anchored to a requirement or discovery choice.",
       "type": "object",
       "properties": {
         "projectId": { "type": "string", "maxLength": 128 },
@@ -153,7 +305,7 @@
     },
     "Message": {
       "title": "Message",
-      "description": "Stage 6 shared project discussion message.",
+      "description": "Shared project discussion message.",
       "type": "object",
       "properties": {
         "projectId": { "type": "string", "maxLength": 128 },
@@ -200,19 +352,39 @@
     },
     "/projects/{projectId}/discoveryChoices/{choiceId}": {
       "schema": { "$ref": "#/entities/DiscoveryChoice" },
-      "description": "Stage 4 visual showcase choices (Like / Dislike / Not sure)."
+      "description": "Business discovery answers and visual showcase choices."
+    },
+    "/projects/{projectId}/designDna/{itemId}": {
+      "schema": { "$ref": "#/entities/DesignDnaItem" },
+      "description": "Design DNA palette/typography config and inspiration references."
+    },
+    "/projects/{projectId}/designBattles/{battleId}": {
+      "schema": { "$ref": "#/entities/DesignBattle" },
+      "description": "Design A vs Design B comparisons and client decision history."
+    },
+    "/projects/{projectId}/feedbackPins/{pinId}": {
+      "schema": { "$ref": "#/entities/FeedbackPin" },
+      "description": "Pin-your-feedback comments placed on design preview coordinates."
     },
     "/projects/{projectId}/requirements/{reqId}": {
       "schema": { "$ref": "#/entities/Requirement" },
-      "description": "Stage 5-8 requirements with separate client and freelancer approval."
+      "description": "Requirements with separate client and freelancer approval."
+    },
+    "/projects/{projectId}/scopeAgreements/{versionId}": {
+      "schema": { "$ref": "#/entities/ScopeAgreement" },
+      "description": "Scope Lock structured agreements with dual approval history."
+    },
+    "/projects/{projectId}/changeRequests/{changeId}": {
+      "schema": { "$ref": "#/entities/ChangeRequest" },
+      "description": "Post-scope change requests and impact tracking."
     },
     "/projects/{projectId}/comments/{commentId}": {
       "schema": { "$ref": "#/entities/Comment" },
-      "description": "Stage 6 contextual comments."
+      "description": "Contextual comments."
     },
     "/projects/{projectId}/messages/{messageId}": {
       "schema": { "$ref": "#/entities/Message" },
-      "description": "Stage 6 workspace chat messages."
+      "description": "Shared workspace chat messages."
     },
     "/projects/{projectId}/history/{entryId}": {
       "schema": { "$ref": "#/entities/HistoryEntry" },

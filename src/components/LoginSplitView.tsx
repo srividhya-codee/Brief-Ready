@@ -25,6 +25,7 @@ import restaurantPreview from '../assets/images/style_restaurant_site_1797842560
 import shopPreview from '../assets/images/style_shop_site_1797842559124.jpg';
 import portfolioPreview from '../assets/images/style_portfolio_site_1797842561208.jpg';
 import businessPreview from '../assets/images/style_business_site_1797842561722.jpg';
+import type { WebsiteTypeId } from '../config/websiteTypes';
 
 interface StyleExample {
   id: string;
@@ -130,6 +131,9 @@ const STYLE_EXAMPLES: StyleExample[] = [
 
 interface LoginSplitViewProps {
   onSignIn: () => void;
+  onStartBrief: (initialType?: WebsiteTypeId) => void;
+  onExploreWorkspace: () => void;
+  hasSavedDraft?: boolean;
   signingIn: boolean;
   error: string | null;
   hasPendingInvite: boolean;
@@ -164,6 +168,9 @@ function GoogleIcon({ className = 'w-5 h-5' }: { className?: string }) {
 
 export function LoginSplitView({
   onSignIn,
+  onStartBrief,
+  onExploreWorkspace,
+  hasSavedDraft = false,
   signingIn,
   error,
   hasPendingInvite,
@@ -184,15 +191,15 @@ export function LoginSplitView({
       {/* Decorative soft ambient orbs */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute -top-24 -left-24 w-80 h-80 rounded-full bg-violet-200/40 blur-3xl"
+        className="pointer-events-none absolute -top-24 -left-24 w-80 h-80 rounded-full bg-[#E9DFFF]/70 blur-3xl"
       />
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute top-28 -right-24 w-96 h-96 rounded-full bg-pink-200/35 blur-3xl"
+        className="pointer-events-none absolute top-28 -right-24 w-96 h-96 rounded-full bg-[#FFE0D6]/65 blur-3xl"
       />
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute top-[620px] left-1/3 w-96 h-96 rounded-full bg-cyan-200/30 blur-3xl"
+        className="pointer-events-none absolute top-[620px] left-1/3 w-96 h-96 rounded-full bg-[#D9F0FF]/60 blur-3xl"
       />
 
       {/* Sticky glass top bar */}
@@ -203,7 +210,7 @@ export function LoginSplitView({
               B
             </div>
             <div>
-              <span className="font-display font-bold text-xl text-[#1E1B2E] tracking-tight block leading-none">
+              <span className="font-display font-bold text-xl text-[#1D1B2A] tracking-tight block leading-none">
                 BriefReady
               </span>
               <span className="text-[10px] font-medium uppercase tracking-[0.14em] text-violet-600">
@@ -241,7 +248,7 @@ export function LoginSplitView({
                 <Store className="w-5 h-5" />
               </div>
               <div className="text-left">
-                <span className="block text-sm font-bold text-[#1E1B2E] leading-tight">Client</span>
+                <span className="block text-sm font-bold text-[#1D1B2A] leading-tight">Client</span>
                 <span className="block text-[11px] text-emerald-700 font-medium">Needs website</span>
               </div>
             </div>
@@ -255,7 +262,7 @@ export function LoginSplitView({
                 <Laptop className="w-5 h-5" />
               </div>
               <div className="text-left">
-                <span className="block text-sm font-bold text-[#1E1B2E] leading-tight">
+                <span className="block text-sm font-bold text-[#1D1B2A] leading-tight">
                   Freelancer
                 </span>
                 <span className="block text-[11px] text-violet-700 font-medium">
@@ -265,42 +272,97 @@ export function LoginSplitView({
             </div>
           </div>
 
-          <h1 className="font-display text-4xl sm:text-6xl font-bold tracking-tight text-[#1E1B2E] leading-[1.08]">
+          <h1 className="font-display text-4xl sm:text-6xl font-bold tracking-tight text-[#1D1B2A] leading-[1.08]">
             See your website ideas.{' '}
             <span className="text-gradient-brand block sm:inline">Agree before building.</span>
           </h1>
-          <p className="mt-4 text-base sm:text-lg text-[#5C5872] max-w-2xl mx-auto leading-relaxed">
+          <p className="mt-4 text-base sm:text-lg text-[#55526B] max-w-2xl mx-auto leading-relaxed">
             A colourful, simple workspace that connects a{' '}
             <span className="font-semibold text-emerald-700">Client</span> who wants a website with
             a <span className="font-semibold text-violet-700">Freelancer</span> who builds it.
           </p>
 
-          <div className="mt-8 flex flex-col items-center">
-            <button
-              type="button"
-              onClick={onSignIn}
-              disabled={signingIn}
-              className="btn-gradient-primary w-full sm:w-auto min-w-[270px] inline-flex items-center justify-center gap-3 px-8 py-4 rounded-2xl text-white text-base font-semibold disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer"
-            >
-              <GoogleIcon className="w-5 h-5" />
-              {signingIn ? 'Signing in...' : 'Sign in with Google'}
-              <ArrowRight className="w-4 h-4" />
-            </button>
-
-            <p className="mt-3.5 text-xs sm:text-sm text-[#5C5872] flex items-center gap-1.5">
-              <Lock className="w-3.5 h-3.5 text-teal-600 shrink-0" />
-              Private and safe. Nothing is shared before you sign in.
-            </p>
-
-            {error && (
-              <div
-                role="alert"
-                className="mt-4 max-w-md w-full text-sm text-rose-800 bg-rose-50 border border-rose-200 rounded-xl px-4 py-3 text-left shadow-sm"
-              >
-                {error}
+          <div className="mt-9 max-w-3xl mx-auto grid sm:grid-cols-2 gap-5 text-left">
+            {/* CLIENT entry card */}
+            <div className="card-saas card-saas-hover rounded-3xl p-6 border-2 border-[#B2E3C7] bg-gradient-to-br from-white to-[#DDF4E7]/45 flex flex-col justify-between gap-5">
+              <div>
+                <div className="flex items-center justify-between gap-3 mb-4">
+                  <div className="w-12 h-12 rounded-2xl bg-[#DDF4E7] text-[#165A38] flex items-center justify-center shadow-inner">
+                    <Store className="w-6 h-6" />
+                  </div>
+                  <span className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[#165A38] bg-[#DDF4E7] px-2.5 py-1 rounded-full">
+                    Client
+                  </span>
+                </div>
+                <h2 className="font-display text-2xl font-bold text-[#1D1B2A]">Start My Brief</h2>
+                <p className="mt-1.5 text-sm text-[#55526B] leading-relaxed">
+                  Turn your idea into a clear visual project brief.
+                </p>
               </div>
-            )}
+              <div className="space-y-2">
+                <button
+                  type="button"
+                  onClick={() => onStartBrief()}
+                  className="btn-gradient-mint w-full inline-flex items-center justify-center gap-2 px-5 py-3.5 rounded-2xl text-white text-sm font-semibold cursor-pointer"
+                >
+                  {hasSavedDraft ? 'Resume My Brief' : 'Start My Brief'}
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+                <p className="text-[11px] text-[#165A38] text-center font-medium">
+                  No invite code or sign-in needed to start
+                </p>
+              </div>
+            </div>
+
+            {/* FREELANCER entry card */}
+            <div className="card-saas card-saas-hover rounded-3xl p-6 border-2 border-[#CFC0F8] bg-gradient-to-br from-white to-[#E9DFFF]/45 flex flex-col justify-between gap-5">
+              <div>
+                <div className="flex items-center justify-between gap-3 mb-4">
+                  <div className="w-12 h-12 rounded-2xl bg-[#E9DFFF] text-[#4B2E8A] flex items-center justify-center shadow-inner">
+                    <Laptop className="w-6 h-6" />
+                  </div>
+                  <span className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[#4B2E8A] bg-[#E9DFFF] px-2.5 py-1 rounded-full">
+                    Freelancer
+                  </span>
+                </div>
+                <h2 className="font-display text-2xl font-bold text-[#1D1B2A]">
+                  Explore Workspace
+                </h2>
+                <p className="mt-1.5 text-sm text-[#55526B] leading-relaxed">
+                  Create a project brief or join an existing client project.
+                </p>
+              </div>
+              <div className="space-y-2">
+                <button
+                  type="button"
+                  onClick={onExploreWorkspace}
+                  disabled={signingIn}
+                  className="btn-gradient-primary w-full inline-flex items-center justify-center gap-2 px-5 py-3.5 rounded-2xl text-white text-sm font-semibold disabled:opacity-60 cursor-pointer"
+                >
+                  <GoogleIcon className="w-4 h-4" />
+                  {signingIn ? 'Signing in...' : 'Explore Workspace'}
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+                <p className="text-[11px] text-[#4B2E8A] text-center font-medium">
+                  Sign in with Google to open your studio
+                </p>
+              </div>
+            </div>
           </div>
+
+          <p className="mt-5 text-xs sm:text-sm text-[#55526B] flex items-center justify-center gap-1.5">
+            <Lock className="w-3.5 h-3.5 text-teal-600 shrink-0" />
+            Private and safe. Save your brief when you&apos;re ready and share by invite code.
+          </p>
+
+          {error && (
+            <div
+              role="alert"
+              className="mt-4 max-w-md mx-auto w-full text-sm text-rose-800 bg-rose-50 border border-rose-200 rounded-xl px-4 py-3 text-left shadow-sm"
+            >
+              {error}
+            </div>
+          )}
         </section>
 
         {/* Colourful Business Category Preview Gallery */}
@@ -311,14 +373,14 @@ export function LoginSplitView({
                 <Sparkles className="w-3.5 h-3.5" />
                 Style Inspiration
               </div>
-              <h2 className="font-display text-2xl sm:text-3xl font-bold text-[#1E1B2E]">
+              <h2 className="font-display text-2xl sm:text-3xl font-bold text-[#1D1B2A]">
                 Example website styles
               </h2>
-              <p className="text-sm text-[#5C5872] mt-1">
+              <p className="text-sm text-[#55526B] mt-1">
                 Explore business categories right away — tap any picture to view it bigger.
               </p>
             </div>
-            <span className="text-xs font-mono uppercase tracking-wider text-[#5C5872] bg-white/80 border border-slate-200/80 px-3 py-1.5 rounded-full self-start sm:self-auto">
+            <span className="text-xs font-mono uppercase tracking-wider text-[#55526B] bg-white/80 border border-slate-200/80 px-3 py-1.5 rounded-full self-start sm:self-auto">
               Sample previews only
             </span>
           </div>
@@ -340,8 +402,8 @@ export function LoginSplitView({
                       alt={`${item.label} website style example`}
                       className="w-full h-full object-cover object-top transition-transform duration-500 group-hover:scale-[1.04]"
                     />
-                    <div className="absolute inset-0 bg-gradient-to-t from-[#1E1B2E]/25 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity" />
-                    <div className="absolute top-3 right-3 w-9 h-9 rounded-full bg-white/90 backdrop-blur-sm text-[#1E1B2E] flex items-center justify-center opacity-0 group-hover:opacity-100 transition-all shadow-md">
+                    <div className="absolute inset-0 bg-gradient-to-t from-[#1D1B2A]/25 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity" />
+                    <div className="absolute top-3 right-3 w-9 h-9 rounded-full bg-white/90 backdrop-blur-sm text-[#1D1B2A] flex items-center justify-center opacity-0 group-hover:opacity-100 transition-all shadow-md">
                       <Maximize2 className="w-4 h-4" />
                     </div>
                   </div>
@@ -353,10 +415,10 @@ export function LoginSplitView({
                         <Icon className="w-5 h-5" />
                       </div>
                       <div className="min-w-0">
-                        <h3 className="font-display text-lg font-bold text-[#1E1B2E] group-hover:text-violet-700 transition-colors truncate">
+                        <h3 className="font-display text-lg font-bold text-[#1D1B2A] group-hover:text-violet-700 transition-colors truncate">
                           {item.label}
                         </h3>
-                        <p className="text-xs sm:text-sm text-[#5C5872] truncate">{item.hint}</p>
+                        <p className="text-xs sm:text-sm text-[#55526B] truncate">{item.hint}</p>
                       </div>
                     </div>
                     <span
@@ -378,7 +440,7 @@ export function LoginSplitView({
               <span className="text-xs font-semibold uppercase tracking-[0.14em] text-pink-600">
                 Simple Process
               </span>
-              <h2 className="font-display text-2xl sm:text-3xl font-bold text-[#1E1B2E] mt-1">
+              <h2 className="font-display text-2xl sm:text-3xl font-bold text-[#1D1B2A] mt-1">
                 How it works in 3 easy steps
               </h2>
             </div>
@@ -389,8 +451,8 @@ export function LoginSplitView({
                   <FolderPlus className="w-6 h-6" />
                 </div>
                 <div className="text-xs font-mono font-semibold text-emerald-700 mb-1">Step 1</div>
-                <div className="font-display text-lg font-bold text-[#1E1B2E]">Start a project</div>
-                <div className="text-sm text-[#5C5872] mt-1">Name your website</div>
+                <div className="font-display text-lg font-bold text-[#1D1B2A]">Build your brief</div>
+                <div className="text-sm text-[#55526B] mt-1">Pick styles &amp; features</div>
               </div>
 
               <div className="w-8 h-8 rounded-full bg-white border border-slate-200 text-slate-400 flex items-center justify-center shrink-0">
@@ -400,11 +462,11 @@ export function LoginSplitView({
 
               <div className="w-full sm:flex-1 rounded-2xl bg-gradient-to-br from-orange-50 via-rose-50 to-pink-50 border border-orange-200/80 px-5 py-6 flex flex-col items-center text-center">
                 <div className="w-13 h-13 rounded-2xl bg-gradient-to-br from-orange-400 to-rose-500 text-white flex items-center justify-center mb-3.5 shadow-md">
-                  <Link2 className="w-6 h-6" />
+                  <Lock className="w-6 h-6" />
                 </div>
                 <div className="text-xs font-mono font-semibold text-orange-700 mb-1">Step 2</div>
-                <div className="font-display text-lg font-bold text-[#1E1B2E]">Share a code</div>
-                <div className="text-sm text-[#5C5872] mt-1">Invite &amp; approve</div>
+                <div className="font-display text-lg font-bold text-[#1D1B2A]">Save privately</div>
+                <div className="text-sm text-[#55526B] mt-1">Sign in to keep it safe</div>
               </div>
 
               <div className="w-8 h-8 rounded-full bg-white border border-slate-200 text-slate-400 flex items-center justify-center shrink-0">
@@ -414,11 +476,11 @@ export function LoginSplitView({
 
               <div className="w-full sm:flex-1 rounded-2xl bg-gradient-to-br from-violet-50 to-sky-50 border border-violet-200/80 px-5 py-6 flex flex-col items-center text-center">
                 <div className="w-13 h-13 rounded-2xl bg-gradient-to-br from-violet-500 to-indigo-500 text-white flex items-center justify-center mb-3.5 shadow-md">
-                  <CheckCircle2 className="w-6 h-6" />
+                  <Link2 className="w-6 h-6" />
                 </div>
                 <div className="text-xs font-mono font-semibold text-violet-700 mb-1">Step 3</div>
-                <div className="font-display text-lg font-bold text-[#1E1B2E]">Both say yes</div>
-                <div className="text-sm text-[#5C5872] mt-1">Same clear plan</div>
+                <div className="font-display text-lg font-bold text-[#1D1B2A]">Share a code</div>
+                <div className="text-sm text-[#55526B] mt-1">Invite &amp; approve together</div>
               </div>
             </div>
           </div>
@@ -428,7 +490,7 @@ export function LoginSplitView({
       {/* Enlarged image lightbox */}
       {selectedExample && (
         <div
-          className="fixed inset-0 z-50 bg-[#1E1B2E]/70 backdrop-blur-sm flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-[#1D1B2A]/70 backdrop-blur-sm flex items-center justify-center p-4"
           role="dialog"
           aria-modal="true"
           aria-label={`${selectedExample.label} style preview`}
@@ -447,10 +509,10 @@ export function LoginSplitView({
                   <selectedExample.icon className="w-5 h-5" />
                 </div>
                 <div>
-                  <h3 className="font-display text-xl font-bold text-[#1E1B2E]">
+                  <h3 className="font-display text-xl font-bold text-[#1D1B2A]">
                     {selectedExample.label} style idea
                   </h3>
-                  <p className="text-xs text-[#5C5872]">
+                  <p className="text-xs text-[#55526B]">
                     {selectedExample.hint} &middot; Sample preview only, not a final design
                   </p>
                 </div>
@@ -459,7 +521,7 @@ export function LoginSplitView({
                 type="button"
                 onClick={() => setSelectedExample(null)}
                 aria-label="Close preview"
-                className="p-2 rounded-xl text-[#5C5872] hover:bg-slate-100 hover:text-[#1E1B2E] cursor-pointer"
+                className="p-2 rounded-xl text-[#55526B] hover:bg-slate-100 hover:text-[#1D1B2A] cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -474,21 +536,37 @@ export function LoginSplitView({
             </div>
 
             <div className="px-6 py-4 border-t border-slate-100 bg-gradient-to-r from-violet-50/60 via-white to-pink-50/60 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <span className="text-sm text-[#5C5872]">
-                Want a website like this? Sign in to start planning.
+              <span className="text-sm text-[#55526B]">
+                Like this look? Start your visual project brief right away.
               </span>
-              <button
-                type="button"
-                onClick={() => {
-                  setSelectedExample(null);
-                  onSignIn();
-                }}
-                disabled={signingIn}
-                className="btn-gradient-primary inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl text-white text-sm font-semibold cursor-pointer shrink-0"
-              >
-                <GoogleIcon className="w-4 h-4" />
-                Sign in with Google
-              </button>
+              <div className="flex items-center gap-2.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedExample(null);
+                    onSignIn();
+                  }}
+                  disabled={signingIn}
+                  className="px-4 py-2.5 rounded-xl border border-slate-200 bg-white text-[#55526B] hover:text-[#1D1B2A] text-sm font-semibold cursor-pointer"
+                >
+                  Sign in
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const mapped: WebsiteTypeId =
+                      selectedExample.id === 'shop'
+                        ? 'ecommerce'
+                        : (selectedExample.id as WebsiteTypeId);
+                    setSelectedExample(null);
+                    onStartBrief(mapped);
+                  }}
+                  className="btn-gradient-mint inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl text-white text-sm font-semibold cursor-pointer"
+                >
+                  Start a brief like this
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+              </div>
             </div>
           </div>
         </div>
