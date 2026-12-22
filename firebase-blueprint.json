@@ -1,0 +1,222 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "Authenticated user profile with immutable role (client or freelancer). Owner-only PII protection.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "email": { "type": "string", "format": "email", "maxLength": 254 },
+        "photoURL": { "type": "string", "maxLength": 1000 },
+        "role": { "type": "string", "enum": ["client", "freelancer"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "email", "photoURL", "role", "createdAt", "updatedAt"]
+    },
+    "Project": {
+      "title": "Project",
+      "description": "Shared website requirements project accessible strictly to approved members.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "description": { "type": "string", "maxLength": 1000 },
+        "websiteType": {
+          "type": "string",
+          "enum": ["bakery", "tailoring", "custom", "ecommerce", "restaurant", "educational", "portfolio", "business"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["setup", "discovery", "review", "approved", "locked"]
+        },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "createdByRole": { "type": "string", "enum": ["client", "freelancer"] },
+        "clientUid": { "type": "string", "maxLength": 128 },
+        "clientName": { "type": "string", "maxLength": 120 },
+        "freelancerUid": { "type": "string", "maxLength": 128 },
+        "freelancerName": { "type": "string", "maxLength": 120 },
+        "memberUids": { "type": "array" },
+        "lastApprovedInviteCode": { "type": "string", "maxLength": 32 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "title", "description", "websiteType", "status",
+        "createdByUid", "createdByRole", "clientUid", "clientName",
+        "freelancerUid", "freelancerName", "memberUids", "createdAt", "updatedAt"
+      ]
+    },
+    "Member": {
+      "title": "Member",
+      "description": "Approved project member roster entry readable only by project members.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "projectId": { "type": "string", "maxLength": 128 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "email": { "type": "string", "format": "email", "maxLength": 254 },
+        "role": { "type": "string", "enum": ["client", "freelancer"] },
+        "joinedVia": { "type": "string", "enum": ["creator", "invitation"] },
+        "joinedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "projectId", "displayName", "email", "role", "joinedVia", "joinedAt"]
+    },
+    "Invitation": {
+      "title": "Invitation",
+      "description": "Single-use, 7-day expiring, revocable invite code and link. A signed-in user of the other role requests to join; creator approves.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "pattern": "^BR-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$" },
+        "projectId": { "type": "string", "maxLength": 128 },
+        "projectTitle": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "targetRole": { "type": "string", "enum": ["client", "freelancer"] },
+        "status": { "type": "string", "enum": ["active", "requested", "approved", "rejected", "revoked"] },
+        "expiresAt": { "type": "string", "format": "date-time" },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "createdByName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "createdByRole": { "type": "string", "enum": ["client", "freelancer"] },
+        "requestedByUid": { "type": "string", "maxLength": 128 },
+        "requestedByName": { "type": "string", "maxLength": 120 },
+        "requestedByEmail": { "type": "string", "format": "email", "maxLength": 254 },
+        "requestedByRole": { "type": "string", "enum": ["client", "freelancer"] },
+        "requestedAt": { "type": "string", "format": "date-time" },
+        "decidedAt": { "type": "string", "format": "date-time" },
+        "revokedAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "code", "projectId", "projectTitle", "targetRole", "status", "expiresAt",
+        "createdByUid", "createdByName", "createdByRole",
+        "requestedByUid", "requestedByName", "requestedByEmail", "requestedByRole",
+        "requestedAt", "decidedAt", "revokedAt", "createdAt", "updatedAt"
+      ]
+    },
+    "DiscoveryChoice": {
+      "title": "DiscoveryChoice",
+      "description": "Stage 4 visual showcase choice (Like, Dislike, Not sure) tied to website-type config entries.",
+      "type": "object",
+      "properties": {
+        "projectId": { "type": "string", "maxLength": 128 },
+        "websiteType": {
+          "type": "string",
+          "enum": ["bakery", "tailoring", "custom", "ecommerce", "restaurant", "educational", "portfolio", "business"]
+        },
+        "targetKind": { "type": "string", "enum": ["layout", "feature"] },
+        "targetId": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "choice": { "type": "string", "enum": ["like", "dislike", "not_sure"] },
+        "note": { "type": "string", "maxLength": 1000 },
+        "updatedByUid": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["projectId", "websiteType", "targetKind", "targetId", "choice", "note", "updatedByUid", "updatedAt"]
+    },
+    "Requirement": {
+      "title": "Requirement",
+      "description": "Stage 5-8 website requirement with separate client and freelancer approval. AI suggestions never auto-confirm.",
+      "type": "object",
+      "properties": {
+        "projectId": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "detail": { "type": "string", "maxLength": 1500 },
+        "source": { "type": "string", "enum": ["client", "freelancer", "ai_suggested"] },
+        "reason": { "type": "string", "maxLength": 1000 },
+        "status": { "type": "string", "enum": ["confirmed", "pending", "missing", "excluded", "scope_change"] },
+        "clientApproval": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "freelancerApproval": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "scopeVersion": { "type": "integer" },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "projectId", "title", "detail", "source", "reason", "status",
+        "clientApproval", "freelancerApproval", "scopeVersion",
+        "createdByUid", "createdAt", "updatedAt"
+      ]
+    },
+    "Comment": {
+      "title": "Comment",
+      "description": "Stage 6 contextual comment anchored to a requirement or discovery choice.",
+      "type": "object",
+      "properties": {
+        "projectId": { "type": "string", "maxLength": 128 },
+        "targetId": { "type": "string", "maxLength": 128 },
+        "body": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "authorUid": { "type": "string", "maxLength": 128 },
+        "authorName": { "type": "string", "maxLength": 120 },
+        "authorRole": { "type": "string", "enum": ["client", "freelancer"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["projectId", "targetId", "body", "authorUid", "authorName", "authorRole", "createdAt"]
+    },
+    "Message": {
+      "title": "Message",
+      "description": "Stage 6 shared project discussion message.",
+      "type": "object",
+      "properties": {
+        "projectId": { "type": "string", "maxLength": 128 },
+        "body": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "senderUid": { "type": "string", "maxLength": 128 },
+        "senderName": { "type": "string", "maxLength": 120 },
+        "senderRole": { "type": "string", "enum": ["client", "freelancer"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["projectId", "body", "senderUid", "senderName", "senderRole", "createdAt"]
+    },
+    "HistoryEntry": {
+      "title": "HistoryEntry",
+      "description": "Append-only immutable audit log of every project event across all stages.",
+      "type": "object",
+      "properties": {
+        "projectId": { "type": "string", "maxLength": 128 },
+        "action": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "summary": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "actorUid": { "type": "string", "maxLength": 128 },
+        "actorName": { "type": "string", "maxLength": 120 },
+        "actorRole": { "type": "string", "enum": ["client", "freelancer"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["projectId", "action", "summary", "actorUid", "actorName", "actorRole", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/User" },
+      "description": "Owner-only user profile and immutable workspace role."
+    },
+    "/projects/{projectId}": {
+      "schema": { "$ref": "#/entities/Project" },
+      "description": "Shared project accessible strictly to approved members."
+    },
+    "/projects/{projectId}/members/{memberUid}": {
+      "schema": { "$ref": "#/entities/Member" },
+      "description": "Approved members roster for the project."
+    },
+    "/invitations/{inviteCode}": {
+      "schema": { "$ref": "#/entities/Invitation" },
+      "description": "Single-use, 7-day expiring, revocable invite code and link."
+    },
+    "/projects/{projectId}/discoveryChoices/{choiceId}": {
+      "schema": { "$ref": "#/entities/DiscoveryChoice" },
+      "description": "Stage 4 visual showcase choices (Like / Dislike / Not sure)."
+    },
+    "/projects/{projectId}/requirements/{reqId}": {
+      "schema": { "$ref": "#/entities/Requirement" },
+      "description": "Stage 5-8 requirements with separate client and freelancer approval."
+    },
+    "/projects/{projectId}/comments/{commentId}": {
+      "schema": { "$ref": "#/entities/Comment" },
+      "description": "Stage 6 contextual comments."
+    },
+    "/projects/{projectId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/Message" },
+      "description": "Stage 6 workspace chat messages."
+    },
+    "/projects/{projectId}/history/{entryId}": {
+      "schema": { "$ref": "#/entities/HistoryEntry" },
+      "description": "Append-only project history log."
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "BriefReady",
+  "description": "Discover, clarify, and mutually approve project requirements before development.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
